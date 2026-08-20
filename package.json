@@ -5,8 +5,8 @@
   "description": "Cross-Platform High-Performance Large JSON/JSONL Viewer, Formatter and Structural Analyzer (macOS, Windows, Linux, Web)",
   "main": "dist-electron/main.js",
   "author": {
-    "name": "Linian",
-    "email": "linian@example.com"
+    "name": "lileyi",
+    "email": "admin@lileyi.de"
   },
   "homepage": "https://github.com/945967063/json-pro",
   "repository": {

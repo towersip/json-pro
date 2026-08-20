@@ -1,7 +1,7 @@
 {
   "appId": "com.antigravity.jsonpro",
   "productName": "JSON Pro",
-  "copyright": "Copyright © 2026 Antigravity. All rights reserved.",
+  "copyright": "Copyright © 2026 lileyi. All rights reserved.",
   "directories": {
     "output": "release",
     "buildResources": "public"

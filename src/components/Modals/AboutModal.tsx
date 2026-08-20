@@ -136,7 +136,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({ isOpen, onClose }) => {
         {/* Modal Footer */}
         <div className="px-5 py-3.5 bg-gray-50 dark:bg-[#18181b] border-t border-gray-200 dark:border-[#2d2d34] flex items-center justify-between text-xs">
           <span className="text-[11px] text-gray-400 dark:text-gray-500">
-            © 2026 Antigravity. All rights reserved.
+            © 2026 lileyi. All rights reserved.
           </span>
           <button
             onClick={onClose}
