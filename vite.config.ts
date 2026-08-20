@@ -32,8 +32,6 @@ export default defineConfig(({ mode }) => {
         {
           entry: 'electron/preload.ts',
           onstart(options) {
-            // Notify the Renderer-Process to reload the page when the Preload-Scripts build is complete,
-            // instead of restarting the entire Electron App.
             options.reload()
           },
           vite: {
@@ -41,6 +39,11 @@ export default defineConfig(({ mode }) => {
               outDir: 'dist-electron',
               rollupOptions: {
                 external: ['electron'],
+                output: {
+                  format: 'cjs',
+                  entryFileNames: '[name].cjs',
+                  exports: 'auto',
+                },
               },
             },
           },

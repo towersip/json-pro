@@ -13,7 +13,9 @@ process.env.VITE_PUBLIC = app.isPackaged ? process.env.DIST : path.join(process.
 app.name = 'JSON Pro'
 
 let win: BrowserWindow | null = null
-const preload = path.join(__dirname, 'preload.js')
+const preload = fs.existsSync(path.join(__dirname, 'preload.cjs'))
+  ? path.join(__dirname, 'preload.cjs')
+  : path.join(__dirname, 'preload.js')
 const url = process.env.VITE_DEV_SERVER_URL
 
 // State: whether renderer has finished mounting and is ready to receive IPC events
