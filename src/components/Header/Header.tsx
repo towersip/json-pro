@@ -62,6 +62,7 @@ export const HeaderComponent: React.FC<HeaderProps> = ({
   const [showThemeMenu, setShowThemeMenu] = useState(false)
   const [showPaletteMenu, setShowPaletteMenu] = useState(false)
   const activeTab = tabs.find((t) => t.id === activeTabId)
+  const isElectron = typeof window !== 'undefined' && !!window.electronAPI
   const isMac = typeof window !== 'undefined' && (
     !!window.electronAPI?.isMac ||
     /Mac|Macintosh|Apple/i.test(navigator.userAgent || '')
@@ -74,20 +75,26 @@ export const HeaderComponent: React.FC<HeaderProps> = ({
         {/* Left: macOS Traffic lights spacing & Tabs */}
         <div className="flex items-center space-x-1.5 overflow-x-auto no-scrollbar max-w-[65%] z-10" style={{ WebkitAppRegion: 'no-drag' } as any}>
           {isMac && (
-            <div className="w-20 flex-shrink-0 flex items-center pl-2 space-x-2 select-none py-1">
-              <div
-                className="w-3 h-3 rounded-full bg-[#ff5f56] border border-[#e0443e]/70 shadow-xs cursor-pointer hover:opacity-80 transition-all"
-                title="关闭 (Close)"
-              />
-              <div
-                className="w-3 h-3 rounded-full bg-[#ffbd2e] border border-[#dea123]/70 shadow-xs cursor-pointer hover:opacity-80 transition-all"
-                title="最小化 (Minimize)"
-              />
-              <div
-                className="w-3 h-3 rounded-full bg-[#27c93f] border border-[#1aab29]/70 shadow-xs cursor-pointer hover:opacity-80 transition-all"
-                title="缩放/全屏 (Zoom)"
-              />
-            </div>
+            isElectron ? (
+              /* Electron 原生模式：纯透明占位，由 macOS 系统原生渲染红绿灯，避免重叠重影 */
+              <div className="w-[74px] flex-shrink-0" />
+            ) : (
+              /* Web 浏览器预览模式：渲染模拟 macOS 三色圆点 */
+              <div className="w-20 flex-shrink-0 flex items-center pl-2 space-x-2 select-none py-1">
+                <div
+                  className="w-3 h-3 rounded-full bg-[#ff5f56] border border-[#e0443e]/70 shadow-xs cursor-pointer hover:opacity-80 transition-all"
+                  title="关闭"
+                />
+                <div
+                  className="w-3 h-3 rounded-full bg-[#ffbd2e] border border-[#dea123]/70 shadow-xs cursor-pointer hover:opacity-80 transition-all"
+                  title="最小化"
+                />
+                <div
+                  className="w-3 h-3 rounded-full bg-[#27c93f] border border-[#1aab29]/70 shadow-xs cursor-pointer hover:opacity-80 transition-all"
+                  title="全屏/分屏"
+                />
+              </div>
+            )
           )}
 
           {tabs.map((tab) => {
