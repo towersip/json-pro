@@ -153,59 +153,142 @@ export function App() {
       }
     }
 
-    // Load initial sample data
-    const initialText = generateSampleJson('small')
-    const initialTab: TabItem = {
-      id: 'tab-1',
-      title: 'welcome.json',
-      fileSize: initialText.length,
-      rawText: initialText,
-      flatNodes: [],
-      candidateArrays: [],
-      tableRows: [],
-      tableColumns: [],
-      isJsonL: false,
-      viewMode: 'tree',
-      searchQuery: '',
-      searchOptions: {
-        caseSensitive: false,
-        isRegex: false,
-        searchKeys: true,
-        searchValues: true,
-      },
-      jsonPathQuery: '',
-      isFiltered: false,
-      stats: {
+    // Initialize Tabs on startup: prioritize pending files opened from Finder/OS
+    const initApp = async () => {
+      let initialFiles: string[] = []
+      if (window.electronAPI?.getPendingFiles) {
+        try {
+          initialFiles = await window.electronAPI.getPendingFiles()
+        } catch {
+          initialFiles = []
+        }
+      }
+
+      if (initialFiles && initialFiles.length > 0) {
+        const loadedTabs: TabItem[] = []
+        for (let i = 0; i < initialFiles.length; i++) {
+          const filePath = initialFiles[i]
+          const fileName = filePath.split('/').pop() || filePath.split('\\').pop() || 'file.json'
+          const isJsonL = fileName.endsWith('.jsonl') || fileName.endsWith('.ndjson')
+          const fileRes = await window.electronAPI?.readFile(filePath)
+          if (fileRes?.success && fileRes.content !== undefined) {
+            const tabId = `tab-${i + 1}`
+            const tab: TabItem = {
+              id: tabId,
+              title: fileName,
+              filePath,
+              fileSize: fileRes.size || fileRes.content.length,
+              rawText: fileRes.content,
+              flatNodes: [],
+              candidateArrays: [],
+              tableRows: [],
+              tableColumns: [],
+              isJsonL,
+              viewMode: 'tree',
+              searchQuery: '',
+              searchOptions: {
+                caseSensitive: false,
+                isRegex: false,
+                searchKeys: true,
+                searchValues: true,
+              },
+              jsonPathQuery: '',
+              isFiltered: false,
+              stats: {
+                fileSize: fileRes.size || fileRes.content.length,
+                totalNodes: 0,
+                totalKeys: 0,
+                maxDepth: 0,
+                arrayCount: 0,
+                objectCount: 0,
+                stringCount: 0,
+                numberCount: 0,
+                booleanCount: 0,
+                nullCount: 0,
+                typeDistribution: {},
+                topLevelKeys: [],
+                parseTimeMs: 0,
+              },
+              isLoading: true,
+              parseProgress: 15,
+              loadingMessage: '正在解析文件...',
+            }
+            loadedTabs.push(tab)
+            parserWorkerRef.current?.postMessage({
+              type: 'PARSE_RAW',
+              payload: {
+                tabId,
+                rawText: fileRes.content,
+                isJsonL,
+                fileSize: fileRes.size || fileRes.content.length,
+              },
+            })
+          }
+        }
+        if (loadedTabs.length > 0) {
+          setTabs(loadedTabs)
+          setActiveTabId(loadedTabs[0].id)
+          return
+        }
+      }
+
+      // Default: Load welcome.json
+      const initialText = generateSampleJson('small')
+      const initialTab: TabItem = {
+        id: 'tab-1',
+        title: 'welcome.json',
         fileSize: initialText.length,
-        totalNodes: 0,
-        totalKeys: 0,
-        maxDepth: 0,
-        arrayCount: 0,
-        objectCount: 0,
-        stringCount: 0,
-        numberCount: 0,
-        booleanCount: 0,
-        nullCount: 0,
-        typeDistribution: {},
-        topLevelKeys: [],
-        parseTimeMs: 0,
-      },
-      isLoading: true,
-      parseProgress: 10,
-      loadingMessage: '正在初始化...',
+        rawText: initialText,
+        flatNodes: [],
+        candidateArrays: [],
+        tableRows: [],
+        tableColumns: [],
+        isJsonL: false,
+        viewMode: 'tree',
+        searchQuery: '',
+        searchOptions: {
+          caseSensitive: false,
+          isRegex: false,
+          searchKeys: true,
+          searchValues: true,
+        },
+        jsonPathQuery: '',
+        isFiltered: false,
+        stats: {
+          fileSize: initialText.length,
+          totalNodes: 0,
+          totalKeys: 0,
+          maxDepth: 0,
+          arrayCount: 0,
+          objectCount: 0,
+          stringCount: 0,
+          numberCount: 0,
+          booleanCount: 0,
+          nullCount: 0,
+          typeDistribution: {},
+          topLevelKeys: [],
+          parseTimeMs: 0,
+        },
+        isLoading: true,
+        parseProgress: 10,
+        loadingMessage: '正在初始化...',
+      }
+
+      setTabs([initialTab])
+      setActiveTabId('tab-1')
+
+      parserWorkerRef.current?.postMessage({
+        type: 'PARSE_RAW',
+        payload: {
+          tabId: 'tab-1',
+          rawText: initialText,
+          isJsonL: false,
+          fileSize: initialText.length,
+        },
+      })
     }
 
-    setTabs([initialTab])
-
-    parserWorkerRef.current.postMessage({
-      type: 'PARSE_RAW',
-      payload: {
-        tabId: 'tab-1',
-        rawText: initialText,
-        isJsonL: false,
-        fileSize: initialText.length,
-      },
-    })
+    initApp()
 
     return () => {
       parserWorkerRef.current?.terminate()
