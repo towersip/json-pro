@@ -72,43 +72,9 @@ export const HeaderComponent: React.FC<HeaderProps> = ({
     <header className="flex flex-col border-b border-gray-200 dark:border-[#2d2d30] bg-[#f8f9fa] dark:bg-[#1e1e20] select-none transition-colors">
       {/* Top Window Drag Bar / Tabs Row */}
       <div className="flex items-center h-11 px-2 border-b border-gray-200 dark:border-[#2a2a2e] justify-between relative" style={{ WebkitAppRegion: 'drag' } as any}>
-        {/* Left: macOS Window Traffic Lights Controls & Tabs */}
+        {/* Left: macOS Traffic lights spacing & Tabs */}
         <div className="flex items-center space-x-1.5 overflow-x-auto no-scrollbar max-w-[65%] z-10" style={{ WebkitAppRegion: 'no-drag' } as any}>
-          {isMac && (
-            <div className="w-20 flex-shrink-0 flex items-center pl-2 space-x-2 select-none py-1 group/traffic">
-              <button
-                onClick={() => {
-                  if (window.electronAPI?.closeWindow) {
-                    window.electronAPI.closeWindow()
-                  } else if (activeTab) {
-                    onCloseTab(activeTab.id)
-                  }
-                }}
-                className="w-3 h-3 rounded-full bg-gray-400/50 dark:bg-[#48484e] hover:bg-gray-500 dark:hover:bg-[#606068] transition-colors flex items-center justify-center cursor-pointer shadow-2xs focus:outline-none"
-                title="关闭窗口"
-              />
-              <button
-                onClick={() => {
-                  if (window.electronAPI?.minimizeWindow) {
-                    window.electronAPI.minimizeWindow()
-                  }
-                }}
-                className="w-3 h-3 rounded-full bg-gray-400/50 dark:bg-[#48484e] hover:bg-gray-500 dark:hover:bg-[#606068] transition-colors flex items-center justify-center cursor-pointer shadow-2xs focus:outline-none"
-                title="最小化"
-              />
-              <button
-                onClick={() => {
-                  if (window.electronAPI?.maximizeWindow) {
-                    window.electronAPI.maximizeWindow()
-                  } else if (onToggleSplitView) {
-                    onToggleSplitView()
-                  }
-                }}
-                className="w-3 h-3 rounded-full bg-gray-400/50 dark:bg-[#48484e] hover:bg-gray-500 dark:hover:bg-[#606068] transition-colors flex items-center justify-center cursor-pointer shadow-2xs focus:outline-none"
-                title="最大化 / 缩放"
-              />
-            </div>
-          )}
+          {isMac && <div className="w-20 flex-shrink-0" />}
 
           {tabs.map((tab) => {
             const isActive = tab.id === activeTabId
