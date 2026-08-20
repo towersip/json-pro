@@ -1,0 +1,113 @@
+# MacJSON Pro - 专为 macOS 打造的高性能大文件 JSON 查看器
+
+![macOS Sonoma / Sequoia Native Aesthetic](https://img.shields.io/badge/Platform-macOS-blue?style=flat-square&logo=apple)
+![React 19 & TypeScript](https://img.shields.io/badge/Stack-React%2019%20%7C%20TypeScript%20%7C%20Electron-61DAFB?style=flat-square)
+![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)
+
+**MacJSON Pro** 是一款现代化、极速响应的 macOS 桌面级 JSON/JSONL 查看与分析工具。针对开发人员在日常处理 **10MB ~ 500MB+ 大型 JSON 文件、日志埋点以及大模型 JSON Lines 数据** 时常见的卡顿、内存暴涨和渲染崩溃问题进行了底层深度优化。
+
+---
+
+## ✨ 核心特性
+
+### 1. 🚀 专为大文件设计的极速性能引擎
+- **Web Worker 异步分块解析**：后台线程执行流式解析与 AST 索引构建，主线程始终保持 60fps 丝滑流畅。
+- **虚拟化按需渲染 (Virtual Scrolling)**：基于 `@tanstack/react-virtual` 树形/表格虚拟滚动，即便包含数十万级节点也仅渲染可视区域 DOM。
+- **巨型数组智能分页 (Array Chunking)**：超长数组（超过 500 项）自动以 `[0 ... 499]`, `[500 ... 999]` 分块展示，杜绝 DOM 爆炸。
+- **JSON Lines (JSONL) 支持**：完美兼容大数据日志与大模型数据格式。
+
+### 2. 🌲 五大多维专业视图
+- **Tree View (树形视图)**：
+  - 类型徽章（`string`, `number`, `bool`, `null`, `object{N}`, `array[N]`, `chunk`）。
+  - 层级一键展开（L1 / L2 / L3 / 全展开 / 全折叠）。
+  - 悬浮快捷复制：复制 Value、复制 Key、复制 JSONPath、以当前节点为根过滤。
+  - 底部交互式面包屑导航，可快速回溯与定位。
+- **Table View (表格视图)**：
+  - 自动识别对象数组并提炼表头。
+  - 支持列升序/降序排列、列显隐配置、关键字表格过滤与一键导出 CSV。
+- **Raw View (源码视图)**：
+  - 嵌入 Monaco Editor，支持 JSON 代码高亮、折叠、智能格式化 (Format) 与压缩 (Minify)。
+- **Stats & Schema (结构与指标分析)**：
+  - 统计文件大小、节点总数、独立键数量、最大嵌套深度与 Worker 解析耗时。
+  - 数据类型占比彩色可视化分布图与顶层字段清单。
+- **Diff View (双向差异对比)**：
+  - 支持与任意打开的标签页或外部粘贴内容进行对比，高亮标注新增 (`+`)、删除 (`-`)、修改 (`~`) 节点。
+
+### 3. 🔍 高级检索与实时 JSONPath 查询
+- **JSONPath 引擎**：支持即时运行 `$.store.book[*].author` 或 `$..[?(@.price > 100)]`，毫秒级提取并刷新视图。
+- **全局搜索**：支持大小写敏感 (Aa)、正则表达式 (.*)、仅匹配 Key、仅匹配 Value、快捷上/下一个匹配跳转。
+
+### 4. 🍎 精致的原生 macOS 质感
+- 采用 macOS 暗色磨砂质感 (Dark Vibrancy) 与 Traffic Lights 红绿灯窗体布局。
+- 支持将 `.json` / `.jsonl` 文件直接拖拽进窗口打开。
+- 完整的多标签页 (Tabs) 切换管理。
+- 内置测试数据生成器（提供 10KB、1MB、10MB、30MB+ 及 JSONL 样本，一键压测）。
+
+---
+
+## ⌨️ 常用快捷键
+
+| 快捷键 | 功能说明 |
+| :--- | :--- |
+| `Cmd + O` | 打开本地 JSON / JSONL 文件 |
+| `Cmd + W` | 关闭当前标签页 |
+| `Cmd + 1` | 切换至 🌲 树形视图 (Tree View) |
+| `Cmd + 2` | 切换至 📊 表格视图 (Table View) |
+| `Cmd + 3` | 切换至 📝 源码视图 (Raw View) |
+| `Cmd + 4` | 切换至 📈 统计指标 (Stats View) |
+| `Cmd + 5` | 切换至 ⚖️ 差异对比 (Diff View) |
+| `Cmd + F` | 聚焦搜索栏 |
+
+---
+
+## 🛠️ 安装与运行指南
+
+### 1. 本地开发调试
+```bash
+# 启动桌面开发环境 (带热重载与 Electron 原生窗口)
+npm run dev
+```
+
+### 2. 编译生产代码
+```bash
+npm run build
+```
+
+### 3. 打包 macOS 原生安装包 (.dmg / .app)
+```bash
+npm run app:build
+```
+打包产物将输出至 `release/` 目录下。
+
+---
+
+## 📂 项目结构
+
+```
+.
+├── electron/
+│   ├── main.ts              # Electron 主进程 (macOS 原生窗体、菜单、IPC 流式文件读取)
+│   └── preload.ts           # Preload 桥接安全通信 API
+├── src/
+│   ├── components/
+│   │   ├── Header/          # 顶部标签页、macOS 窗体按钮与视图切换
+│   │   ├── SearchBar/       # 搜索过滤与 JSONPath 查询工具栏
+│   │   ├── TreeView/        # 虚拟化 JSON 树形渲染器
+│   │   ├── TableView/       # 虚拟化表格视图与列管理
+│   │   ├── EditorView/      # Monaco Editor 源码视图
+│   │   ├── StatsView/       # 数据特征统计与结构分析
+│   │   ├── DiffView/        # JSON 双向差异对比
+│   │   ├── Modals/          # 样本数据生成器与导出弹窗
+│   │   └── Common/          # 类型徽章等通用组件
+│   ├── workers/
+│   │   ├── jsonParser.worker.ts   # 后台分块解析与虚拟节点生成 Worker
+│   │   └── jsonPath.worker.ts     # JSONPath 查询计算 Worker
+│   ├── services/            # 文件读写、CSV导出、数据生成、差异计算
+│   ├── types/               # TypeScript 类型定义
+│   ├── App.tsx              # 应用状态主入口
+│   ├── main.tsx             # React 渲染入口
+│   └── index.css            # 样式与 macOS 滚动条
+├── electron-builder.json    # macOS 安装包打包配置
+├── vite.config.ts           # Vite + Electron 构建配置
+└── package.json
+```
