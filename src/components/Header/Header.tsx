@@ -76,7 +76,7 @@ export const HeaderComponent: React.FC<HeaderProps> = ({
       {/* Top Window Drag Bar / Tabs Row */}
       <div className="flex items-center h-11 px-2 border-b border-gray-200 dark:border-[#2a2a2e] justify-between relative" style={{ WebkitAppRegion: 'drag' } as any}>
         {/* Left: macOS Traffic lights spacing & Tabs */}
-        <div className="flex items-center space-x-1.5 overflow-x-auto no-scrollbar max-w-[65%] z-10" style={{ WebkitAppRegion: 'no-drag' } as any}>
+        <div className="flex min-w-0 flex-1 items-center space-x-1.5 overflow-x-auto no-scrollbar z-10" style={{ WebkitAppRegion: 'no-drag' } as any}>
           {isMac && <div className="w-20 flex-shrink-0" />}
 
           {tabs.map((tab) => {
@@ -85,7 +85,7 @@ export const HeaderComponent: React.FC<HeaderProps> = ({
               <div
                 key={tab.id}
                 onClick={() => onSelectTab(tab.id)}
-                className={`group flex items-center h-8 px-3 rounded-lg text-xs font-medium cursor-pointer transition-all border ${
+                className={`group flex flex-shrink-0 items-center h-8 px-3 rounded-lg text-xs font-medium whitespace-nowrap cursor-pointer transition-all border ${
                   isActive
                     ? 'bg-white text-gray-900 border-gray-300 dark:bg-[#28282c] dark:text-white dark:border-[#3c3c44] shadow-sm'
                     : 'text-gray-500 hover:text-gray-900 hover:bg-gray-200/60 dark:text-gray-400 dark:hover:text-gray-200 dark:hover:bg-[#232326] border-transparent'
@@ -97,7 +97,7 @@ export const HeaderComponent: React.FC<HeaderProps> = ({
                 />
                 <span className="truncate max-w-[120px]">{tab.title}</span>
                 {tab.fileSize > 0 && (
-                  <span className="ml-1.5 text-[10px] text-gray-400 dark:text-gray-500 font-mono">
+                  <span className="ml-1.5 flex-shrink-0 whitespace-nowrap text-[10px] text-gray-400 dark:text-gray-500 font-mono">
                     {formatFileSize(tab.fileSize)}
                   </span>
                 )}
@@ -119,14 +119,14 @@ export const HeaderComponent: React.FC<HeaderProps> = ({
           <button
             onClick={onNewTab}
             title="新建空白标签"
-            className="flex items-center justify-center w-7 h-7 rounded-lg text-gray-500 hover:text-gray-900 hover:bg-gray-200/60 dark:text-gray-400 dark:hover:text-gray-200 dark:hover:bg-[#28282c] transition-colors"
+            className="flex flex-shrink-0 items-center justify-center w-7 h-7 rounded-lg text-gray-500 hover:text-gray-900 hover:bg-gray-200/60 dark:text-gray-400 dark:hover:text-gray-200 dark:hover:bg-[#28282c] transition-colors"
           >
             <Plus className="w-4 h-4" />
           </button>
         </div>
 
         {/* Right: Quick Actions, Split Toggle, Palette & Theme */}
-        <div className="flex items-center space-x-1.5 z-10" style={{ WebkitAppRegion: 'no-drag' } as any}>
+        <div className="flex flex-shrink-0 items-center space-x-1.5 z-10" style={{ WebkitAppRegion: 'no-drag' } as any}>
           {/* Split View Toggle */}
           {onToggleSplitView && (
             <button
@@ -418,4 +418,3 @@ export const HeaderComponent: React.FC<HeaderProps> = ({
 }
 
 export const Header = React.memo(HeaderComponent)
-

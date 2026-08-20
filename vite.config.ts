@@ -37,6 +37,11 @@ export default defineConfig(({ mode }) => {
           vite: {
             build: {
               outDir: 'dist-electron',
+              lib: {
+                // Electron loads the preload script with the CommonJS loader.
+                // Keep this explicit because the project itself is an ES module.
+                formats: ['cjs'],
+              },
               rollupOptions: {
                 external: ['electron'],
                 output: {
