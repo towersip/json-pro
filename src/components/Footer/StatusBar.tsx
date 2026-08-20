@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import { TabItem } from '../../types'
 import { formatFileSize } from '../../services/fileService'
+import { AppLogo } from '../Common/AppLogo'
 
 interface StatusBarProps {
   activeTab?: TabItem
@@ -91,7 +92,7 @@ export const StatusBarComponent: React.FC<StatusBarProps> = ({ activeTab, onOpen
           className="flex items-center space-x-1 hover:text-blue-600 dark:hover:text-blue-400 text-gray-500 dark:text-gray-400 transition-colors"
           title="关于 JSON Pro (About)"
         >
-          <img src="/logo.svg" alt="logo" className="w-3 h-3" />
+          <AppLogo className="w-3 h-3 rounded-xs" size={12} />
           <span className="font-bold">JSON Pro v1.0.0</span>
         </button>
       </div>

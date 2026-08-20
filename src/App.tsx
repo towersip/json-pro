@@ -588,16 +588,16 @@ export function App() {
     if (!window.electronAPI?.onMenuAction) return
 
     const cleanupAbout = window.electronAPI.onMenuAction('app:open-about', () => {
-      menuActionsRef.current.setIsAboutModalOpen(true)
+      setIsAboutModalOpen(true)
     })
     const cleanupNewTab = window.electronAPI.onMenuAction('app:new-tab', () => {
       menuActionsRef.current.handleNewTab()
     })
     const cleanupExport = window.electronAPI.onMenuAction('app:export', () => {
-      menuActionsRef.current.setIsExportModalOpen(true)
+      setIsExportModalOpen(true)
     })
     const cleanupSample = window.electronAPI.onMenuAction('app:sample-data', () => {
-      menuActionsRef.current.setIsSampleModalOpen(true)
+      setIsSampleModalOpen(true)
     })
     const cleanupSwitchView = window.electronAPI.onMenuAction('app:switch-view', (mode: ViewMode) => {
       menuActionsRef.current.handleChangeViewModeForTab(menuActionsRef.current.activeTabId, mode)

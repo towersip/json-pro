@@ -12,6 +12,7 @@ import {
   Monitor
 } from 'lucide-react'
 import { SystemInfo } from '../../../electron/preload'
+import { AppLogo } from '../Common/AppLogo'
 
 interface AboutModalProps {
   isOpen: boolean
@@ -57,15 +58,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({ isOpen, onClose }) => {
           {/* App Logo */}
           <div className="relative group cursor-default">
             <div className="absolute -inset-1 bg-gradient-to-r from-blue-500 to-indigo-500 rounded-2xl blur-md opacity-40 group-hover:opacity-75 transition duration-300" />
-            <img
-              src="/app-icon.png"
-              alt="JSON Pro Logo"
-              className="relative w-20 h-20 rounded-2xl shadow-xl object-cover border border-white/20 dark:border-white/10"
-              onError={(e) => {
-                // Fallback to SVG logo if image load fails
-                ;(e.target as HTMLImageElement).src = '/logo.svg'
-              }}
-            />
+            <AppLogo className="relative w-20 h-20 shadow-xl rounded-2xl" size={80} />
           </div>
 
           <h2 className="text-xl font-black text-gray-900 dark:text-white mt-3.5 tracking-tight flex items-center space-x-1.5">

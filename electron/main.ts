@@ -14,9 +14,15 @@ const preload = path.join(__dirname, 'preload.js')
 const url = process.env.VITE_DEV_SERVER_URL
 
 function sendToActiveWindow(channel: string, ...args: any[]) {
-  const targetWin = BrowserWindow.getFocusedWindow() || win
-  if (targetWin && targetWin.webContents && !targetWin.isDestroyed()) {
-    targetWin.webContents.send(channel, ...args)
+  const windows = BrowserWindow.getAllWindows()
+  if (windows.length === 0 && win && !win.isDestroyed()) {
+    win.webContents.send(channel, ...args)
+    return
+  }
+  for (const targetWin of windows) {
+    if (targetWin && targetWin.webContents && !targetWin.isDestroyed()) {
+      targetWin.webContents.send(channel, ...args)
+    }
   }
 }
 
