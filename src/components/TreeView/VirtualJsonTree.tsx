@@ -7,9 +7,7 @@ import {
   Check,
   Code,
   Filter,
-  Layers,
-  FileCode,
-  ExternalLink
+  Layers
 } from 'lucide-react'
 import { VirtualTreeNode } from '../../types'
 import { TypeBadge } from '../Common/TypeBadge'
@@ -59,7 +57,7 @@ export const VirtualJsonTree: React.FC<VirtualJsonTreeProps> = ({
         <>
           {parts.map((part, i) =>
             part.toLowerCase() === query.toLowerCase() ? (
-              <mark key={i} className="bg-amber-500/40 text-amber-200 rounded px-0.5 font-semibold">
+              <mark key={i} className="bg-amber-400/40 dark:bg-amber-500/40 text-amber-900 dark:text-amber-200 rounded px-0.5 font-semibold">
                 {part}
               </mark>
             ) : (
@@ -95,15 +93,15 @@ export const VirtualJsonTree: React.FC<VirtualJsonTreeProps> = ({
 
   if (nodes.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center h-full text-gray-500 space-y-2 select-none">
-        <Layers className="w-12 h-12 text-gray-600 animate-pulse" />
+      <div className="flex flex-col items-center justify-center h-full text-gray-400 dark:text-gray-500 space-y-2 select-none">
+        <Layers className="w-12 h-12 text-gray-300 dark:text-gray-600 animate-pulse" />
         <p className="text-sm">暂无数据或无匹配节点</p>
       </div>
     )
   }
 
   return (
-    <div className="flex flex-col h-full bg-[#18181b] overflow-hidden">
+    <div className="flex flex-col h-full bg-white dark:bg-[#18181b] overflow-hidden transition-colors">
       {/* Main Virtual Tree Container */}
       <div
         ref={parentRef}
@@ -145,13 +143,13 @@ export const VirtualJsonTree: React.FC<VirtualJsonTreeProps> = ({
                 }}
                 className={`group flex items-center px-2 cursor-pointer border-b border-transparent transition-colors ${
                   isSelected
-                    ? 'bg-blue-600/20 text-white border-blue-500/30'
+                    ? 'bg-blue-50 text-blue-900 border-blue-300 dark:bg-blue-600/20 dark:text-white dark:border-blue-500/30'
                     : isHovered
-                    ? 'bg-[#222226]'
-                    : 'hover:bg-[#1f1f23]'
+                    ? 'bg-gray-100 dark:bg-[#222226]'
+                    : 'hover:bg-gray-50 dark:hover:bg-[#1f1f23]'
                 }`}
               >
-                {/* Indentation with subtle guide lines */}
+                {/* Indentation with guide lines */}
                 <div
                   style={{ width: `${indentPadding}px` }}
                   className="flex-shrink-0 flex items-center h-full relative"
@@ -160,7 +158,7 @@ export const VirtualJsonTree: React.FC<VirtualJsonTreeProps> = ({
                     <div
                       key={i}
                       style={{ left: `${i * 20 + 10}px` }}
-                      className="absolute top-0 bottom-0 w-[1px] bg-white/[0.04] group-hover:bg-white/[0.08]"
+                      className="absolute top-0 bottom-0 w-[1px] bg-black/[0.06] dark:bg-white/[0.04] group-hover:bg-black/[0.12] dark:group-hover:bg-white/[0.08]"
                     />
                   ))}
                 </div>
@@ -173,16 +171,16 @@ export const VirtualJsonTree: React.FC<VirtualJsonTreeProps> = ({
                         e.stopPropagation()
                         onToggleNode(node)
                       }}
-                      className="p-0.5 hover:text-gray-100 hover:bg-white/10 rounded transition-transform"
+                      className="p-0.5 hover:text-gray-900 dark:hover:text-gray-100 hover:bg-black/5 dark:hover:bg-white/10 rounded transition-transform"
                     >
                       {node.isExpanded ? (
-                        <ChevronDown className="w-3.5 h-3.5 text-gray-300" />
+                        <ChevronDown className="w-3.5 h-3.5 text-gray-600 dark:text-gray-300" />
                       ) : (
-                        <ChevronRight className="w-3.5 h-3.5 text-gray-400" />
+                        <ChevronRight className="w-3.5 h-3.5 text-gray-400 dark:text-gray-400" />
                       )}
                     </button>
                   ) : (
-                    <span className="w-2 h-2 rounded-full bg-white/[0.08]" />
+                    <span className="w-2 h-2 rounded-full bg-black/[0.1] dark:bg-white/[0.08]" />
                   )}
                 </div>
 
@@ -191,15 +189,15 @@ export const VirtualJsonTree: React.FC<VirtualJsonTreeProps> = ({
                   <span
                     className={`font-medium ${
                       node.isChunk
-                        ? 'text-teal-300 font-semibold'
+                        ? 'text-teal-600 dark:text-teal-300 font-semibold'
                         : typeof node.key === 'number'
-                        ? 'text-emerald-400'
-                        : 'text-[#9cdcfe]'
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-blue-700 dark:text-[#9cdcfe]'
                     }`}
                   >
                     {renderHighlightedText(String(node.key), searchQuery)}
                   </span>
-                  <span className="text-gray-500">:</span>
+                  <span className="text-gray-400 dark:text-gray-500">:</span>
                 </div>
 
                 {/* Type Badge */}
@@ -207,33 +205,33 @@ export const VirtualJsonTree: React.FC<VirtualJsonTreeProps> = ({
                   <TypeBadge type={node.type} count={node.childCount} />
                 </div>
 
-                {/* Value Preview (Primitives or preview) */}
-                <div className="ml-2 truncate flex-1 text-gray-300">
+                {/* Value Preview */}
+                <div className="ml-2 truncate flex-1 text-gray-700 dark:text-gray-300">
                   {node.type === 'string' && (
-                    <span className="text-[#ce9178]">
+                    <span className="text-amber-800 dark:text-[#ce9178]">
                       {renderHighlightedText(node.rawStringPreview || '', searchQuery)}
                     </span>
                   )}
                   {node.type === 'number' && (
-                    <span className="text-[#b5cea8]">
+                    <span className="text-emerald-700 dark:text-[#b5cea8]">
                       {renderHighlightedText(String(node.value), searchQuery)}
                     </span>
                   )}
                   {node.type === 'boolean' && (
-                    <span className="text-[#569cd6] font-semibold">
+                    <span className="text-sky-700 dark:text-[#569cd6] font-semibold">
                       {String(node.value)}
                     </span>
                   )}
                   {node.type === 'null' && (
-                    <span className="text-[#569cd6] italic">null</span>
+                    <span className="text-sky-700 dark:text-[#569cd6] italic">null</span>
                   )}
                   {node.type === 'object' && !node.isExpanded && (
-                    <span className="text-gray-500 italic">
+                    <span className="text-gray-400 dark:text-gray-500 italic">
                       {`{ ... ${node.childCount} 属性 }`}
                     </span>
                   )}
                   {node.type === 'array' && !node.isExpanded && (
-                    <span className="text-gray-500 italic">
+                    <span className="text-gray-400 dark:text-gray-500 italic">
                       {`[ ... ${node.childCount} 项 ]`}
                     </span>
                   )}
@@ -242,7 +240,7 @@ export const VirtualJsonTree: React.FC<VirtualJsonTreeProps> = ({
                 {/* Hover Quick Actions Bar */}
                 <div
                   onClick={(e) => e.stopPropagation()}
-                  className="flex items-center space-x-1 opacity-0 group-hover:opacity-100 transition-opacity bg-[#28282c] px-2 py-0.5 rounded-md border border-[#383840] shadow-sm ml-2 flex-shrink-0"
+                  className="flex items-center space-x-1 opacity-0 group-hover:opacity-100 transition-opacity bg-white dark:bg-[#28282c] px-2 py-0.5 rounded-md border border-gray-300 dark:border-[#383840] shadow-sm ml-2 flex-shrink-0"
                 >
                   <button
                     onClick={(e) =>
@@ -258,10 +256,10 @@ export const VirtualJsonTree: React.FC<VirtualJsonTreeProps> = ({
                       )
                     }
                     title="复制数值 (Value)"
-                    className="p-1 hover:bg-white/10 rounded text-gray-400 hover:text-gray-200"
+                    className="p-1 hover:bg-black/5 dark:hover:bg-white/10 rounded text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200"
                   >
                     {copiedType?.path === node.path && copiedType.action === 'val' ? (
-                      <Check className="w-3 h-3 text-emerald-400" />
+                      <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
                     ) : (
                       <Copy className="w-3 h-3" />
                     )}
@@ -270,10 +268,10 @@ export const VirtualJsonTree: React.FC<VirtualJsonTreeProps> = ({
                   <button
                     onClick={(e) => handleCopy(node.path, node.path, 'path', e)}
                     title="复制 JSONPath 路径"
-                    className="p-1 hover:bg-white/10 rounded text-gray-400 hover:text-blue-300"
+                    className="p-1 hover:bg-black/5 dark:hover:bg-white/10 rounded text-gray-500 hover:text-blue-600 dark:text-gray-400 dark:hover:text-blue-300"
                   >
                     {copiedType?.path === node.path && copiedType.action === 'path' ? (
-                      <Check className="w-3 h-3 text-emerald-400" />
+                      <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
                     ) : (
                       <Code className="w-3 h-3" />
                     )}
@@ -283,7 +281,7 @@ export const VirtualJsonTree: React.FC<VirtualJsonTreeProps> = ({
                     <button
                       onClick={() => onFilterPath(node.path)}
                       title="以此路径为根过滤 (JSONPath)"
-                      className="p-1 hover:bg-white/10 rounded text-gray-400 hover:text-indigo-300"
+                      className="p-1 hover:bg-black/5 dark:hover:bg-white/10 rounded text-gray-500 hover:text-indigo-600 dark:text-gray-400 dark:hover:text-indigo-300"
                     >
                       <Filter className="w-3 h-3" />
                     </button>
@@ -296,12 +294,12 @@ export const VirtualJsonTree: React.FC<VirtualJsonTreeProps> = ({
       </div>
 
       {/* Bottom Interactive Breadcrumbs Navigation */}
-      <div className="h-7 bg-[#1c1c1f] border-t border-[#2a2a2e] px-3 flex items-center justify-between text-[11px] text-gray-400 font-mono select-none">
+      <div className="h-7 bg-gray-100 dark:bg-[#1c1c1f] border-t border-gray-200 dark:border-[#2a2a2e] px-3 flex items-center justify-between text-[11px] text-gray-600 dark:text-gray-400 font-mono select-none transition-colors">
         <div className="flex items-center space-x-1 overflow-x-auto no-scrollbar">
-          <span className="text-gray-500 font-sans mr-1">路径:</span>
+          <span className="text-gray-400 dark:text-gray-500 font-sans mr-1">路径:</span>
           {breadcrumbSegments.map((seg, idx) => (
             <React.Fragment key={idx}>
-              {idx > 0 && <span className="text-gray-600">&gt;</span>}
+              {idx > 0 && <span className="text-gray-400 dark:text-gray-600">&gt;</span>}
               <button
                 onClick={() => {
                   setActiveBreadcrumbPath(seg.path)
@@ -309,7 +307,7 @@ export const VirtualJsonTree: React.FC<VirtualJsonTreeProps> = ({
                     onFilterPath(seg.path)
                   }
                 }}
-                className="hover:text-blue-400 hover:underline px-1 py-0.5 rounded transition-colors"
+                className="hover:text-blue-600 dark:hover:text-blue-400 hover:underline px-1 py-0.5 rounded transition-colors"
               >
                 {seg.label}
               </button>
@@ -326,11 +324,11 @@ export const VirtualJsonTree: React.FC<VirtualJsonTreeProps> = ({
               e
             )
           }
-          className="flex items-center space-x-1 text-gray-400 hover:text-gray-200 flex-shrink-0 ml-2"
+          className="flex items-center space-x-1 text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200 flex-shrink-0 ml-2"
           title="复制当前完整路径"
         >
           {copiedType?.path === 'breadcrumb' ? (
-            <span className="text-emerald-400 text-[10px] flex items-center">
+            <span className="text-emerald-600 dark:text-emerald-400 text-[10px] flex items-center font-medium">
               <Check className="w-3 h-3 mr-0.5" /> 已复制路径
             </span>
           ) : (

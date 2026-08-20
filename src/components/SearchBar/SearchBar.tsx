@@ -5,7 +5,6 @@ import {
   ChevronUp,
   FolderMinus,
   FolderPlus,
-  SlidersHorizontal,
   X,
   Code,
   Sparkles,
@@ -63,7 +62,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
   const [isJsonPathMode, setIsJsonPathMode] = useState(false)
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-[#202024] border-b border-[#2d2d32]">
+    <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-gray-50 dark:bg-[#202024] border-b border-gray-200 dark:border-[#2d2d32] transition-colors">
       {/* Left Area: JSONPath or Keyword Search */}
       <div className="flex items-center space-x-2 flex-1 min-w-[320px]">
         {/* Mode Toggle (Search vs JSONPath) */}
@@ -71,8 +70,8 @@ export const SearchBar: React.FC<SearchBarProps> = ({
           onClick={() => setIsJsonPathMode(!isJsonPathMode)}
           className={`flex items-center space-x-1 px-2.5 py-1 rounded-md text-xs font-medium border transition-colors ${
             isJsonPathMode
-              ? 'bg-blue-600/20 text-blue-300 border-blue-500/40'
-              : 'bg-[#28282c] text-gray-400 hover:text-gray-200 border-[#383840]'
+              ? 'bg-blue-600/15 text-blue-600 dark:text-blue-300 border-blue-500/40 font-semibold'
+              : 'bg-white dark:bg-[#28282c] text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200 border-gray-300 dark:border-[#383840]'
           }`}
           title="切换 JSONPath 查询模式"
         >
@@ -93,7 +92,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
                 }
               }}
               placeholder="输入 JSONPath 表达式 (例: $.products[*].name 或 $..id)"
-              className="w-full h-8 pl-3 pr-24 text-xs font-mono bg-[#18181b] text-gray-200 rounded-lg border border-[#383840] focus:outline-none focus:border-blue-500 transition-colors"
+              className="w-full h-8 pl-3 pr-24 text-xs font-mono bg-white dark:bg-[#18181b] text-gray-900 dark:text-gray-200 rounded-lg border border-gray-300 dark:border-[#383840] focus:outline-none focus:border-blue-500 transition-colors shadow-sm"
             />
             
             <div className="absolute right-1.5 flex items-center space-x-1">
@@ -101,7 +100,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
                 <button
                   onClick={onResetJsonPath}
                   title="重置过滤"
-                  className="p-1 text-gray-400 hover:text-gray-200 hover:bg-white/10 rounded"
+                  className="p-1 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-black/5 dark:hover:bg-white/10 rounded"
                 >
                   <RotateCcw className="w-3 h-3" />
                 </button>
@@ -110,14 +109,14 @@ export const SearchBar: React.FC<SearchBarProps> = ({
               <div className="relative">
                 <button
                   onClick={() => setShowPresets(!showPresets)}
-                  className="p-1 text-gray-400 hover:text-gray-200 hover:bg-white/10 rounded"
+                  className="p-1 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-black/5 dark:hover:bg-white/10 rounded"
                   title="常用 JSONPath 预设"
                 >
-                  <Sparkles className="w-3 h-3 text-amber-400" />
+                  <Sparkles className="w-3 h-3 text-amber-500" />
                 </button>
                 {showPresets && (
-                  <div className="absolute right-0 top-7 w-64 bg-[#252528] border border-[#383840] rounded-lg shadow-xl py-1 z-50">
-                    <div className="px-3 py-1 text-[10px] uppercase tracking-wider text-gray-400 font-semibold border-b border-[#333338]">
+                  <div className="absolute right-0 top-7 w-64 bg-white dark:bg-[#252528] border border-gray-200 dark:border-[#383840] rounded-xl shadow-xl py-1 z-50 animate-in fade-in zoom-in-95 duration-100">
+                    <div className="px-3 py-1 text-[10px] uppercase tracking-wider text-gray-500 dark:text-gray-400 font-semibold border-b border-gray-100 dark:border-[#333338]">
                       快速预设
                     </div>
                     {JSONPATH_PRESETS.map((p, i) => (
@@ -128,10 +127,10 @@ export const SearchBar: React.FC<SearchBarProps> = ({
                           onExecuteJsonPath(p.path)
                           setShowPresets(false)
                         }}
-                        className="w-full text-left px-3 py-1.5 text-xs text-gray-300 hover:bg-blue-600/30 hover:text-blue-200 flex flex-col"
+                        className="w-full text-left px-3 py-1.5 text-xs text-gray-700 dark:text-gray-300 hover:bg-blue-500/10 hover:text-blue-600 dark:hover:text-blue-200 flex flex-col"
                       >
                         <span className="font-medium">{p.label}</span>
-                        <span className="text-[11px] font-mono text-gray-500">{p.path}</span>
+                        <span className="text-[11px] font-mono text-gray-400 dark:text-gray-500">{p.path}</span>
                       </button>
                     ))}
                   </div>
@@ -141,7 +140,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
               <button
                 onClick={() => onExecuteJsonPath(jsonPathQuery)}
                 disabled={isJsonPathLoading}
-                className="px-2 py-0.5 bg-blue-600 hover:bg-blue-500 text-white rounded text-[11px] font-medium transition-colors"
+                className="px-2 py-0.5 bg-blue-600 hover:bg-blue-500 text-white rounded text-[11px] font-medium transition-colors shadow-sm"
               >
                 {isJsonPathLoading ? '执行中...' : '运行'}
               </button>
@@ -156,32 +155,32 @@ export const SearchBar: React.FC<SearchBarProps> = ({
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder="全局搜索 Key 或 Value (支持正则)..."
-              className="w-full h-8 pl-8 pr-28 text-xs bg-[#18181b] text-gray-200 rounded-lg border border-[#383840] focus:outline-none focus:border-blue-500 transition-colors"
+              className="w-full h-8 pl-8 pr-28 text-xs bg-white dark:bg-[#18181b] text-gray-900 dark:text-gray-200 rounded-lg border border-gray-300 dark:border-[#383840] focus:outline-none focus:border-blue-500 transition-colors shadow-sm"
             />
 
             <div className="absolute right-1.5 flex items-center space-x-1">
               {searchQuery && (
                 <>
-                  <span className="text-[10px] text-gray-400 font-mono mr-1">
+                  <span className="text-[10px] text-gray-500 dark:text-gray-400 font-mono mr-1">
                     {matchCount > 0 ? `${currentMatchIndex + 1}/${matchCount}` : '0 结果'}
                   </span>
                   <button
                     onClick={onPrevMatch}
                     title="上一个匹配 (Shift+Enter)"
-                    className="p-1 text-gray-400 hover:text-gray-200 hover:bg-white/10 rounded"
+                    className="p-1 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-black/5 dark:hover:bg-white/10 rounded"
                   >
                     <ChevronUp className="w-3 h-3" />
                   </button>
                   <button
                     onClick={onNextMatch}
                     title="下一个匹配 (Enter)"
-                    className="p-1 text-gray-400 hover:text-gray-200 hover:bg-white/10 rounded"
+                    className="p-1 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-black/5 dark:hover:bg-white/10 rounded"
                   >
                     <ChevronDown className="w-3 h-3" />
                   </button>
                   <button
                     onClick={() => onSearchChange('')}
-                    className="p-1 text-gray-400 hover:text-gray-200 hover:bg-white/10 rounded"
+                    className="p-1 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-black/5 dark:hover:bg-white/10 rounded"
                   >
                     <X className="w-3 h-3" />
                   </button>
@@ -193,11 +192,11 @@ export const SearchBar: React.FC<SearchBarProps> = ({
 
         {/* Search Options (Case, Regex, Key/Val filter) */}
         {!isJsonPathMode && (
-          <div className="flex items-center space-x-0.5 bg-[#18181b] p-0.5 rounded-md border border-[#383840]">
+          <div className="flex items-center space-x-0.5 bg-white dark:bg-[#18181b] p-0.5 rounded-md border border-gray-300 dark:border-[#383840]">
             <button
               onClick={() => onOptionsChange({ ...searchOptions, caseSensitive: !searchOptions.caseSensitive })}
               className={`px-1.5 py-0.5 text-[11px] font-mono rounded ${
-                searchOptions.caseSensitive ? 'bg-blue-600 text-white font-bold' : 'text-gray-400 hover:text-gray-200'
+                searchOptions.caseSensitive ? 'bg-blue-600 text-white font-bold' : 'text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200'
               }`}
               title="区分大小写 (Aa)"
             >
@@ -206,7 +205,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
             <button
               onClick={() => onOptionsChange({ ...searchOptions, isRegex: !searchOptions.isRegex })}
               className={`px-1.5 py-0.5 text-[11px] font-mono rounded ${
-                searchOptions.isRegex ? 'bg-blue-600 text-white font-bold' : 'text-gray-400 hover:text-gray-200'
+                searchOptions.isRegex ? 'bg-blue-600 text-white font-bold' : 'text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200'
               }`}
               title="正则表达式 (.*)"
             >
@@ -215,7 +214,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
             <button
               onClick={() => onOptionsChange({ ...searchOptions, searchKeys: !searchOptions.searchKeys })}
               className={`px-1.5 py-0.5 text-[10px] rounded ${
-                searchOptions.searchKeys ? 'bg-indigo-600 text-white' : 'text-gray-400 hover:text-gray-200'
+                searchOptions.searchKeys ? 'bg-indigo-600 text-white' : 'text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200'
               }`}
               title="仅匹配键名 (Keys)"
             >
@@ -224,7 +223,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
             <button
               onClick={() => onOptionsChange({ ...searchOptions, searchValues: !searchOptions.searchValues })}
               className={`px-1.5 py-0.5 text-[10px] rounded ${
-                searchOptions.searchValues ? 'bg-emerald-600 text-white' : 'text-gray-400 hover:text-gray-200'
+                searchOptions.searchValues ? 'bg-emerald-600 text-white' : 'text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200'
               }`}
               title="仅匹配数值 (Values)"
             >
@@ -236,42 +235,42 @@ export const SearchBar: React.FC<SearchBarProps> = ({
 
       {/* Right Area: Tree Expand / Collapse Levels */}
       <div className="flex items-center space-x-1 text-xs">
-        <span className="text-gray-500 text-[11px] mr-1 hidden sm:inline">层级展开:</span>
+        <span className="text-gray-400 dark:text-gray-500 text-[11px] mr-1 hidden sm:inline">层级展开:</span>
         <button
           onClick={() => onExpandLevel(1)}
-          className="px-2 py-1 rounded bg-[#28282c] hover:bg-[#323238] text-gray-300 text-[11px] border border-[#383840]"
+          className="px-2 py-1 rounded bg-white dark:bg-[#28282c] hover:bg-gray-100 dark:hover:bg-[#323238] text-gray-700 dark:text-gray-300 text-[11px] border border-gray-300 dark:border-[#383840] shadow-xs"
           title="展开到第 1 层"
         >
           L1
         </button>
         <button
           onClick={() => onExpandLevel(2)}
-          className="px-2 py-1 rounded bg-[#28282c] hover:bg-[#323238] text-gray-300 text-[11px] border border-[#383840]"
+          className="px-2 py-1 rounded bg-white dark:bg-[#28282c] hover:bg-gray-100 dark:hover:bg-[#323238] text-gray-700 dark:text-gray-300 text-[11px] border border-gray-300 dark:border-[#383840] shadow-xs"
           title="展开到第 2 层"
         >
           L2
         </button>
         <button
           onClick={() => onExpandLevel(3)}
-          className="px-2 py-1 rounded bg-[#28282c] hover:bg-[#323238] text-gray-300 text-[11px] border border-[#383840]"
+          className="px-2 py-1 rounded bg-white dark:bg-[#28282c] hover:bg-gray-100 dark:hover:bg-[#323238] text-gray-700 dark:text-gray-300 text-[11px] border border-gray-300 dark:border-[#383840] shadow-xs"
           title="展开到第 3 层"
         >
           L3
         </button>
         <button
           onClick={onExpandAll}
-          className="flex items-center space-x-1 px-2 py-1 rounded bg-[#28282c] hover:bg-[#323238] text-gray-300 text-[11px] border border-[#383840]"
-          title="全部展开 (大文件请谨慎展开所有节点)"
+          className="flex items-center space-x-1 px-2 py-1 rounded bg-white dark:bg-[#28282c] hover:bg-gray-100 dark:hover:bg-[#323238] text-gray-700 dark:text-gray-300 text-[11px] border border-gray-300 dark:border-[#383840] shadow-xs"
+          title="全部展开"
         >
-          <FolderPlus className="w-3 h-3 text-blue-400" />
+          <FolderPlus className="w-3 h-3 text-blue-500" />
           <span>全展开</span>
         </button>
         <button
           onClick={onCollapseAll}
-          className="flex items-center space-x-1 px-2 py-1 rounded bg-[#28282c] hover:bg-[#323238] text-gray-300 text-[11px] border border-[#383840]"
+          className="flex items-center space-x-1 px-2 py-1 rounded bg-white dark:bg-[#28282c] hover:bg-gray-100 dark:hover:bg-[#323238] text-gray-700 dark:text-gray-300 text-[11px] border border-gray-300 dark:border-[#383840] shadow-xs"
           title="全部折叠到根节点"
         >
-          <FolderMinus className="w-3 h-3 text-amber-400" />
+          <FolderMinus className="w-3 h-3 text-amber-500" />
           <span>全折叠</span>
         </button>
       </div>

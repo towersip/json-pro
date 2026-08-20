@@ -11,9 +11,13 @@ import { ExportModal } from './components/Modals/ExportModal'
 import { TabItem, ViewMode, VirtualTreeNode } from './types'
 import { openFile } from './services/fileService'
 import { generateSampleJson } from './services/sampleDataService'
+import { useTheme } from './hooks/useTheme'
 import { AlertCircle, Loader2 } from 'lucide-react'
 
 export function App() {
+  // Theme hook
+  const { theme, resolvedTheme, setTheme, toggleTheme } = useTheme()
+
   // Parser Worker
   const parserWorkerRef = useRef<Worker | null>(null)
 
@@ -580,11 +584,12 @@ export function App() {
   }, [activeTab, tabs])
 
   return (
-    <div className="flex flex-col h-screen w-screen bg-[#18181b] text-gray-200 overflow-hidden font-sans">
+    <div className="flex flex-col h-screen w-screen bg-white dark:bg-[#18181b] text-gray-900 dark:text-gray-200 overflow-hidden font-sans transition-colors">
       {/* Top Header & Tabs */}
       <Header
         tabs={tabs}
         activeTabId={activeTabId}
+        theme={theme}
         onSelectTab={setActiveTabId}
         onCloseTab={handleCloseTab}
         onNewTab={handleNewTab}
@@ -592,6 +597,8 @@ export function App() {
         onOpenSampleModal={() => setIsSampleModalOpen(true)}
         onOpenExportModal={() => setIsExportModalOpen(true)}
         onChangeViewMode={handleChangeViewMode}
+        onToggleTheme={toggleTheme}
+        onSetTheme={setTheme}
       />
 
       {/* Search and JSONPath Toolbar */}
@@ -628,20 +635,20 @@ export function App() {
       <main className="flex-1 relative overflow-hidden flex flex-col">
         {/* Loading Overlay */}
         {activeTab?.isLoading && (
-          <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-[#18181b]/85 backdrop-blur-sm select-none">
-            <div className="flex flex-col items-center p-6 bg-[#202024] border border-[#383840] rounded-2xl shadow-2xl space-y-4 max-w-sm w-full mx-4">
+          <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-white/80 dark:bg-[#18181b]/85 backdrop-blur-sm select-none">
+            <div className="flex flex-col items-center p-6 bg-white dark:bg-[#202024] border border-gray-200 dark:border-[#383840] rounded-2xl shadow-2xl space-y-4 max-w-sm w-full mx-4">
               <Loader2 className="w-8 h-8 text-blue-500 animate-spin" />
               <div className="text-center">
-                <h4 className="text-sm font-semibold text-gray-100">
+                <h4 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
                   {activeTab.loadingMessage || '正在极速处理数据...'}
                 </h4>
-                <p className="text-xs text-gray-400 mt-1 font-mono">
+                <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 font-mono">
                   {activeTab.title} ({Math.round(activeTab.fileSize / 1024)} KB)
                 </p>
               </div>
 
               {/* Progress bar */}
-              <div className="w-full bg-[#18181b] rounded-full h-2 overflow-hidden border border-[#2d2d32]">
+              <div className="w-full bg-gray-200 dark:bg-[#18181b] rounded-full h-2 overflow-hidden border border-gray-300 dark:border-[#2d2d32]">
                 <div
                   style={{ width: `${activeTab.parseProgress}%` }}
                   className="bg-blue-600 h-full rounded-full transition-all duration-300 shadow-sm"
@@ -653,9 +660,9 @@ export function App() {
 
         {/* Error Banner */}
         {activeTab?.error && (
-          <div className="bg-rose-950/40 border-b border-rose-800/50 px-4 py-2 flex items-center justify-between text-rose-300 text-xs">
+          <div className="bg-rose-50 dark:bg-rose-950/40 border-b border-rose-200 dark:border-rose-800/50 px-4 py-2 flex items-center justify-between text-rose-700 dark:text-rose-300 text-xs">
             <div className="flex items-center space-x-2">
-              <AlertCircle className="w-4 h-4 text-rose-400 flex-shrink-0" />
+              <AlertCircle className="w-4 h-4 text-rose-500 dark:text-rose-400 flex-shrink-0" />
               <span>{activeTab.error}</span>
             </div>
             <button
@@ -664,7 +671,7 @@ export function App() {
                   prev.map((t) => (t.id === activeTabId ? { ...t, error: undefined } : t))
                 )
               }
-              className="text-rose-400 hover:text-rose-200 ml-2"
+              className="text-rose-600 hover:text-rose-800 dark:text-rose-400 dark:hover:text-rose-200 ml-2"
             >
               ✕
             </button>
@@ -700,6 +707,7 @@ export function App() {
                   parseTabContent(activeTab.id, activeTab.rawText, activeTab.isJsonL)
                 }}
                 fileSize={activeTab.fileSize}
+                theme={resolvedTheme}
               />
             )}
 

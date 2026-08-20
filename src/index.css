@@ -4,7 +4,7 @@
 
 :root {
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI", Roboto, sans-serif;
-  color-scheme: dark;
+  color-scheme: light dark;
 }
 
 body {
@@ -15,23 +15,42 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Custom Sleek macOS Scrollbar */
-.custom-scrollbar::-webkit-scrollbar {
+/* Dark theme custom scrollbar */
+html.dark .custom-scrollbar::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 
-.custom-scrollbar::-webkit-scrollbar-track {
+html.dark .custom-scrollbar::-webkit-scrollbar-track {
   background: transparent;
 }
 
-.custom-scrollbar::-webkit-scrollbar-thumb {
+html.dark .custom-scrollbar::-webkit-scrollbar-thumb {
   background: rgba(255, 255, 255, 0.15);
   border-radius: 4px;
 }
 
-.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+html.dark .custom-scrollbar::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.28);
+}
+
+/* Light theme custom scrollbar */
+html.light .custom-scrollbar::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+html.light .custom-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+html.light .custom-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.15);
+  border-radius: 4px;
+}
+
+html.light .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 0, 0, 0.28);
 }
 
 .no-scrollbar::-webkit-scrollbar {
@@ -42,7 +61,7 @@ body {
   scrollbar-width: none;
 }
 
-/* Monaco container full height */
+/* Monaco container */
 .monaco-editor,
 .monaco-editor .overflow-guard {
   border-radius: 0px;

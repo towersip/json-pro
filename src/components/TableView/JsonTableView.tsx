@@ -107,10 +107,10 @@ export const JsonTableView: React.FC<JsonTableViewProps> = ({
 
   if (candidateArrays.length === 0 && rows.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center h-full text-gray-500 space-y-3 p-6 select-none">
-        <TableIcon className="w-12 h-12 text-gray-600" />
-        <p className="text-sm font-medium text-gray-400">当前 JSON 未检测到可转换的数组数据</p>
-        <p className="text-xs text-gray-500 max-w-sm text-center">
+      <div className="flex flex-col items-center justify-center h-full text-gray-400 dark:text-gray-500 space-y-3 p-6 select-none">
+        <TableIcon className="w-12 h-12 text-gray-300 dark:text-gray-600" />
+        <p className="text-sm font-medium text-gray-600 dark:text-gray-400">当前 JSON 未检测到可转换的数组数据</p>
+        <p className="text-xs text-gray-400 dark:text-gray-500 max-w-sm text-center">
           表格视图专用于渲染数组（如列表、对象集、日志记录）。请切换至树形视图 (Tree) 查看。
         </p>
       </div>
@@ -118,21 +118,21 @@ export const JsonTableView: React.FC<JsonTableViewProps> = ({
   }
 
   return (
-    <div className="flex flex-col h-full bg-[#18181b] overflow-hidden">
+    <div className="flex flex-col h-full bg-white dark:bg-[#18181b] overflow-hidden transition-colors">
       {/* Table Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-[#202024] border-b border-[#2d2d32]">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-gray-50 dark:bg-[#202024] border-b border-gray-200 dark:border-[#2d2d32]">
         {/* Left: Array selector + filter */}
         <div className="flex items-center space-x-2 flex-1 min-w-[300px]">
           {candidateArrays.length > 1 && (
-            <div className="flex items-center space-x-1.5 text-xs text-gray-300">
-              <Layers className="w-3.5 h-3.5 text-blue-400" />
+            <div className="flex items-center space-x-1.5 text-xs text-gray-700 dark:text-gray-300">
+              <Layers className="w-3.5 h-3.5 text-blue-500 dark:text-blue-400" />
               <select
                 value={selectedArrayKey}
                 onChange={(e) => {
                   setSelectedArrayKey(e.target.value)
                   onSelectArrayKey?.(e.target.value)
                 }}
-                className="bg-[#18181b] text-gray-200 border border-[#383840] rounded-md px-2 py-1 text-xs focus:outline-none focus:border-blue-500"
+                className="bg-white dark:bg-[#18181b] text-gray-800 dark:text-gray-200 border border-gray-300 dark:border-[#383840] rounded-md px-2 py-1 text-xs focus:outline-none focus:border-blue-500 shadow-xs"
               >
                 {candidateArrays.map((c) => (
                   <option key={c.key} value={c.key}>
@@ -150,11 +150,11 @@ export const JsonTableView: React.FC<JsonTableViewProps> = ({
               value={tableFilter}
               onChange={(e) => setTableFilter(e.target.value)}
               placeholder="表格内快速过滤..."
-              className="w-full h-7 pl-8 pr-3 text-xs bg-[#18181b] text-gray-200 rounded-md border border-[#383840] focus:outline-none focus:border-blue-500"
+              className="w-full h-7 pl-8 pr-3 text-xs bg-white dark:bg-[#18181b] text-gray-800 dark:text-gray-200 rounded-md border border-gray-300 dark:border-[#383840] focus:outline-none focus:border-blue-500 shadow-xs"
             />
           </div>
 
-          <span className="text-xs text-gray-400 font-mono">
+          <span className="text-xs text-gray-500 dark:text-gray-400 font-mono">
             {processedRows.length.toLocaleString()} 行
           </span>
         </div>
@@ -165,15 +165,15 @@ export const JsonTableView: React.FC<JsonTableViewProps> = ({
           <div className="relative">
             <button
               onClick={() => setShowColMenu(!showColMenu)}
-              className="flex items-center space-x-1 px-2.5 py-1 rounded-md bg-[#28282c] hover:bg-[#323238] text-gray-300 border border-[#383840]"
+              className="flex items-center space-x-1 px-2.5 py-1 rounded-md bg-white dark:bg-[#28282c] hover:bg-gray-100 dark:hover:bg-[#323238] text-gray-700 dark:text-gray-300 border border-gray-300 dark:border-[#383840] shadow-xs"
             >
-              <Eye className="w-3.5 h-3.5 text-gray-400" />
+              <Eye className="w-3.5 h-3.5 text-gray-500 dark:text-gray-400" />
               <span>列显隐 ({visibleColumns.length}/{columns.length})</span>
             </button>
 
             {showColMenu && (
-              <div className="absolute right-0 top-8 w-48 max-h-64 overflow-y-auto bg-[#252528] border border-[#383840] rounded-lg shadow-xl p-2 z-50">
-                <div className="text-[11px] font-semibold text-gray-400 mb-1.5 pb-1 border-b border-[#333338]">
+              <div className="absolute right-0 top-8 w-48 max-h-64 overflow-y-auto bg-white dark:bg-[#252528] border border-gray-200 dark:border-[#383840] rounded-xl shadow-xl p-2 z-50 animate-in fade-in zoom-in-95 duration-100">
+                <div className="text-[11px] font-semibold text-gray-500 dark:text-gray-400 mb-1.5 pb-1 border-b border-gray-100 dark:border-[#333338]">
                   显示列配置
                 </div>
                 {columns.map((col) => {
@@ -181,7 +181,7 @@ export const JsonTableView: React.FC<JsonTableViewProps> = ({
                   return (
                     <label
                       key={col}
-                      className="flex items-center space-x-2 py-1 px-1 rounded hover:bg-white/5 cursor-pointer text-xs text-gray-200"
+                      className="flex items-center space-x-2 py-1 px-1 rounded hover:bg-gray-100 dark:hover:bg-white/5 cursor-pointer text-xs text-gray-800 dark:text-gray-200"
                     >
                       <input
                         type="checkbox"
@@ -192,7 +192,7 @@ export const JsonTableView: React.FC<JsonTableViewProps> = ({
                           else next.delete(col)
                           setHiddenCols(next)
                         }}
-                        className="rounded bg-[#18181b] border-gray-600 text-blue-500"
+                        className="rounded bg-white dark:bg-[#18181b] border-gray-300 text-blue-600 focus:ring-0"
                       />
                       <span className="truncate">{col}</span>
                     </label>
@@ -204,9 +204,9 @@ export const JsonTableView: React.FC<JsonTableViewProps> = ({
 
           <button
             onClick={handleExportCsv}
-            className="flex items-center space-x-1.5 px-2.5 py-1 rounded-md bg-[#28282c] hover:bg-[#323238] text-gray-200 border border-[#383840]"
+            className="flex items-center space-x-1.5 px-2.5 py-1 rounded-md bg-white dark:bg-[#28282c] hover:bg-gray-100 dark:hover:bg-[#323238] text-gray-800 dark:text-gray-200 border border-gray-300 dark:border-[#383840] shadow-xs"
           >
-            <Download className="w-3.5 h-3.5 text-emerald-400" />
+            <Download className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
             <span>导出 CSV</span>
           </button>
         </div>
@@ -220,26 +220,26 @@ export const JsonTableView: React.FC<JsonTableViewProps> = ({
         >
           <div style={{ minWidth: `${Math.max(visibleColumns.length * 150 + 60, 400)}px` }}>
             {/* Sticky Table Header */}
-            <div className="sticky top-0 bg-[#242428] border-b border-[#383840] z-20 flex font-sans font-semibold text-gray-300 select-none">
-              <div className="w-12 flex-shrink-0 px-2 py-2 text-center text-gray-500 border-r border-[#333338]">
+            <div className="sticky top-0 bg-gray-100 dark:bg-[#242428] border-b border-gray-300 dark:border-[#383840] z-20 flex font-sans font-semibold text-gray-800 dark:text-gray-300 select-none">
+              <div className="w-12 flex-shrink-0 px-2 py-2 text-center text-gray-400 dark:text-gray-500 border-r border-gray-300 dark:border-[#333338]">
                 #
               </div>
               {visibleColumns.map((col) => (
                 <div
                   key={col}
                   onClick={() => handleSort(col)}
-                  className="flex-1 min-w-[150px] px-3 py-2 flex items-center justify-between border-r border-[#333338] hover:bg-[#2c2c30] cursor-pointer transition-colors"
+                  className="flex-1 min-w-[150px] px-3 py-2 flex items-center justify-between border-r border-gray-300 dark:border-[#333338] hover:bg-gray-200/70 dark:hover:bg-[#2c2c30] cursor-pointer transition-colors"
                 >
                   <span className="truncate">{col}</span>
                   <span className="ml-1 text-gray-400">
                     {sortCol === col ? (
                       sortDir === 'asc' ? (
-                        <ArrowUp className="w-3 h-3 text-blue-400" />
+                        <ArrowUp className="w-3 h-3 text-blue-600 dark:text-blue-400" />
                       ) : (
-                        <ArrowDown className="w-3 h-3 text-blue-400" />
+                        <ArrowDown className="w-3 h-3 text-blue-600 dark:text-blue-400" />
                       )
                     ) : (
-                      <ArrowUpDown className="w-3 h-3 text-gray-600 opacity-0 group-hover:opacity-100" />
+                      <ArrowUpDown className="w-3 h-3 text-gray-400 dark:text-gray-600 opacity-0 group-hover:opacity-100" />
                     )}
                   </span>
                 </div>
@@ -270,44 +270,44 @@ export const JsonTableView: React.FC<JsonTableViewProps> = ({
                       height: `${virtualRow.size}px`,
                       transform: `translateY(${virtualRow.start}px)`,
                     }}
-                    className={`flex items-center border-b border-[#242428] cursor-pointer transition-colors ${
+                    className={`flex items-center border-b border-gray-200 dark:border-[#242428] cursor-pointer transition-colors ${
                       isSelected
-                        ? 'bg-blue-600/20 text-white'
+                        ? 'bg-blue-100 text-blue-950 dark:bg-blue-600/20 dark:text-white font-medium'
                         : virtualRow.index % 2 === 0
-                        ? 'bg-[#18181b] hover:bg-[#202024]'
-                        : 'bg-[#1b1b1f] hover:bg-[#202024]'
+                        ? 'bg-white hover:bg-gray-50 dark:bg-[#18181b] dark:hover:bg-[#202024]'
+                        : 'bg-gray-50/60 hover:bg-gray-100/60 dark:bg-[#1b1b1f] dark:hover:bg-[#202024]'
                     }`}
                   >
-                    <div className="w-12 flex-shrink-0 px-2 py-1.5 text-center text-gray-500 border-r border-[#242428] select-none text-[11px]">
+                    <div className="w-12 flex-shrink-0 px-2 py-1.5 text-center text-gray-400 dark:text-gray-500 border-r border-gray-200 dark:border-[#242428] select-none text-[11px]">
                       {virtualRow.index + 1}
                     </div>
 
                     {visibleColumns.map((col) => {
                       const val = row && typeof row === 'object' ? row[col] : row
                       let displayVal = ''
-                      let colorClass = 'text-gray-300'
+                      let colorClass = 'text-gray-800 dark:text-gray-300'
 
                       if (val === null || val === undefined) {
                         displayVal = 'null'
-                        colorClass = 'text-gray-500 italic'
+                        colorClass = 'text-gray-400 dark:text-gray-500 italic'
                       } else if (typeof val === 'object') {
                         displayVal = JSON.stringify(val)
-                        colorClass = 'text-blue-400'
+                        colorClass = 'text-blue-600 dark:text-blue-400'
                       } else if (typeof val === 'number') {
                         displayVal = String(val)
-                        colorClass = 'text-emerald-400'
+                        colorClass = 'text-emerald-700 dark:text-emerald-400'
                       } else if (typeof val === 'boolean') {
                         displayVal = String(val)
-                        colorClass = 'text-sky-400 font-semibold'
+                        colorClass = 'text-sky-700 dark:text-sky-400 font-semibold'
                       } else {
                         displayVal = String(val)
-                        colorClass = 'text-amber-300'
+                        colorClass = 'text-amber-800 dark:text-amber-300'
                       }
 
                       return (
                         <div
                           key={col}
-                          className={`flex-1 min-w-[150px] px-3 py-1.5 truncate border-r border-[#242428] ${colorClass}`}
+                          className={`flex-1 min-w-[150px] px-3 py-1.5 truncate border-r border-gray-200 dark:border-[#242428] ${colorClass}`}
                           title={typeof val === 'object' ? JSON.stringify(val, null, 2) : String(val)}
                         >
                           {displayVal}
@@ -323,9 +323,9 @@ export const JsonTableView: React.FC<JsonTableViewProps> = ({
 
         {/* Selected Row Detail Drawer */}
         {selectedRowData && (
-          <div className="w-80 border-l border-[#2d2d32] bg-[#1e1e22] flex flex-col font-sans select-text">
-            <div className="flex items-center justify-between px-3 py-2 border-b border-[#2d2d32] bg-[#242428]">
-              <span className="text-xs font-semibold text-gray-200">行详情 (Row Inspector)</span>
+          <div className="w-80 border-l border-gray-200 dark:border-[#2d2d32] bg-gray-50 dark:bg-[#1e1e22] flex flex-col font-sans select-text shadow-lg">
+            <div className="flex items-center justify-between px-3 py-2 border-b border-gray-200 dark:border-[#2d2d32] bg-gray-100 dark:bg-[#242428]">
+              <span className="text-xs font-semibold text-gray-800 dark:text-gray-200">行详情 (Row Inspector)</span>
               <div className="flex items-center space-x-1">
                 <button
                   onClick={() => {
@@ -333,10 +333,10 @@ export const JsonTableView: React.FC<JsonTableViewProps> = ({
                     setCopiedNotification(true)
                     setTimeout(() => setCopiedNotification(false), 1500)
                   }}
-                  className="px-2 py-0.5 text-[11px] bg-[#323238] hover:bg-[#3e3e46] text-gray-200 rounded flex items-center space-x-1"
+                  className="px-2 py-0.5 text-[11px] bg-white dark:bg-[#323238] hover:bg-gray-200 dark:hover:bg-[#3e3e46] text-gray-700 dark:text-gray-200 border border-gray-300 dark:border-[#44444c] rounded flex items-center space-x-1 shadow-xs"
                 >
                   {copiedNotification ? (
-                    <span className="text-emerald-400 flex items-center">
+                    <span className="text-emerald-600 dark:text-emerald-400 flex items-center">
                       <Check className="w-3 h-3 mr-0.5" /> 已复制
                     </span>
                   ) : (
@@ -345,13 +345,13 @@ export const JsonTableView: React.FC<JsonTableViewProps> = ({
                 </button>
                 <button
                   onClick={() => setSelectedRowData(null)}
-                  className="text-gray-400 hover:text-gray-200 p-1 text-xs"
+                  className="text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 p-1 text-xs"
                 >
                   ✕
                 </button>
               </div>
             </div>
-            <div className="flex-1 p-3 overflow-auto font-mono text-xs text-gray-300 custom-scrollbar">
+            <div className="flex-1 p-3 overflow-auto font-mono text-xs text-gray-800 dark:text-gray-300 custom-scrollbar">
               <pre className="whitespace-pre-wrap break-all">
                 {JSON.stringify(selectedRowData, null, 2)}
               </pre>

@@ -9,7 +9,7 @@ import {
   Minimize2,
   Filter
 } from 'lucide-react'
-import { saveFile, exportToCsv, formatJson, minifyJson } from '../../services/fileService'
+import { saveFile, exportToCsv, minifyJson } from '../../services/fileService'
 
 interface ExportModalProps {
   isOpen: boolean
@@ -95,17 +95,17 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 select-none">
-      <div className="w-full max-w-md bg-[#202024] border border-[#383840] rounded-2xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 select-none animate-in fade-in duration-100">
+      <div className="w-full max-w-md bg-white dark:bg-[#202024] border border-gray-200 dark:border-[#383840] rounded-2xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150">
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-[#2d2d32] bg-[#242428]">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-gray-200 dark:border-[#2d2d32] bg-gray-50 dark:bg-[#242428]">
           <div className="flex items-center space-x-2">
-            <Download className="w-5 h-5 text-emerald-400" />
-            <h3 className="text-sm font-bold text-white">导出数据 (Export Dataset)</h3>
+            <Download className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+            <h3 className="text-sm font-bold text-gray-900 dark:text-white">导出数据 (Export Dataset)</h3>
           </div>
           <button
             onClick={onClose}
-            className="p-1 text-gray-400 hover:text-gray-200 hover:bg-white/10 rounded-lg"
+            className="p-1 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-black/5 dark:hover:bg-white/10 rounded-lg"
           >
             <X className="w-4 h-4" />
           </button>
@@ -115,14 +115,14 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           {/* Scope Selector (if filtered) */}
           {isFiltered && (
             <div>
-              <label className="block text-gray-400 font-medium mb-1.5">导出范围</label>
+              <label className="block text-gray-700 dark:text-gray-400 font-medium mb-1.5">导出范围</label>
               <div className="grid grid-cols-2 gap-2">
                 <button
                   onClick={() => setExportScope('all')}
                   className={`p-2 rounded-lg border text-center font-medium transition-all ${
                     exportScope === 'all'
-                      ? 'bg-blue-600/20 border-blue-500/50 text-blue-300'
-                      : 'bg-[#18181b] border-[#333338] text-gray-400'
+                      ? 'bg-blue-600/15 border-blue-500/50 text-blue-700 dark:text-blue-300'
+                      : 'bg-gray-50 dark:bg-[#18181b] border-gray-200 dark:border-[#333338] text-gray-600 dark:text-gray-400'
                   }`}
                 >
                   完整文件数据
@@ -131,8 +131,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   onClick={() => setExportScope('filtered')}
                   className={`p-2 rounded-lg border text-center font-medium transition-all flex items-center justify-center space-x-1 ${
                     exportScope === 'filtered'
-                      ? 'bg-blue-600/20 border-blue-500/50 text-blue-300'
-                      : 'bg-[#18181b] border-[#333338] text-gray-400'
+                      ? 'bg-blue-600/15 border-blue-500/50 text-blue-700 dark:text-blue-300'
+                      : 'bg-gray-50 dark:bg-[#18181b] border-gray-200 dark:border-[#333338] text-gray-600 dark:text-gray-400'
                   }`}
                 >
                   <Filter className="w-3.5 h-3.5" />
@@ -144,28 +144,28 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
           {/* Format Selector */}
           <div>
-            <label className="block text-gray-400 font-medium mb-1.5">导出格式</label>
+            <label className="block text-gray-700 dark:text-gray-400 font-medium mb-1.5">导出格式</label>
             <div className="space-y-1.5">
               {[
-                { id: 'formatted', label: '格式化 JSON (.json)', desc: '2空格缩进，易于阅读与排版', icon: <FileJson className="w-4 h-4 text-blue-400" /> },
-                { id: 'minified', label: '紧凑压缩 JSON (.json)', desc: '单行无空白，减小体积与传输开销', icon: <Minimize2 className="w-4 h-4 text-amber-400" /> },
-                { id: 'csv', label: 'CSV 电子表格 (.csv)', desc: '适合导入 Excel / Numbers 分析数组', icon: <FileSpreadsheet className="w-4 h-4 text-emerald-400" /> },
-                { id: 'jsonl', label: 'JSON Lines (.jsonl)', desc: '逐行存储，兼容大模型与大数据流', icon: <FileJson className="w-4 h-4 text-purple-400" /> },
+                { id: 'formatted', label: '格式化 JSON (.json)', desc: '2空格缩进，易于阅读与排版', icon: <FileJson className="w-4 h-4 text-blue-500" /> },
+                { id: 'minified', label: '紧凑压缩 JSON (.json)', desc: '单行无空白，减小体积与传输开销', icon: <Minimize2 className="w-4 h-4 text-amber-500" /> },
+                { id: 'csv', label: 'CSV 电子表格 (.csv)', desc: '适合导入 Excel / Numbers 分析数组', icon: <FileSpreadsheet className="w-4 h-4 text-emerald-500" /> },
+                { id: 'jsonl', label: 'JSON Lines (.jsonl)', desc: '逐行存储，兼容大模型与大数据流', icon: <FileJson className="w-4 h-4 text-purple-500" /> },
               ].map((fmt) => (
                 <div
                   key={fmt.id}
                   onClick={() => setExportFormat(fmt.id as any)}
                   className={`p-2.5 rounded-xl border cursor-pointer flex items-center justify-between transition-all ${
                     exportFormat === fmt.id
-                      ? 'bg-blue-600/15 border-blue-500/50 text-white'
-                      : 'bg-[#18181b] border-[#2e2e34] text-gray-300 hover:bg-[#252528]'
+                      ? 'bg-blue-600/10 dark:bg-blue-600/15 border-blue-500/50 text-gray-900 dark:text-white'
+                      : 'bg-gray-50 dark:bg-[#18181b] border-gray-200 dark:border-[#2e2e34] text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-[#252528]'
                   }`}
                 >
                   <div className="flex items-center space-x-2.5">
                     {fmt.icon}
                     <div>
-                      <div className="font-semibold text-xs">{fmt.label}</div>
-                      <div className="text-[11px] text-gray-500">{fmt.desc}</div>
+                      <div className="font-semibold text-xs text-gray-900 dark:text-gray-100">{fmt.label}</div>
+                      <div className="text-[11px] text-gray-500 dark:text-gray-400">{fmt.desc}</div>
                     </div>
                   </div>
                   <input
@@ -182,19 +182,19 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         </div>
 
         {/* Footer Actions */}
-        <div className="flex items-center justify-end space-x-2 px-5 py-3 border-t border-[#2d2d32] bg-[#242428]">
+        <div className="flex items-center justify-end space-x-2 px-5 py-3 border-t border-gray-200 dark:border-[#2d2d32] bg-gray-50 dark:bg-[#242428]">
           <button
             onClick={handleCopy}
-            className="flex items-center space-x-1.5 px-3 py-2 rounded-lg bg-[#2c2c32] hover:bg-[#383842] text-gray-200 text-xs font-medium border border-[#3e3e48]"
+            className="flex items-center space-x-1.5 px-3 py-2 rounded-lg bg-white dark:bg-[#2c2c32] hover:bg-gray-100 dark:hover:bg-[#383842] text-gray-700 dark:text-gray-200 text-xs font-medium border border-gray-300 dark:border-[#3e3e48] shadow-xs"
           >
             {copied ? (
               <>
-                <Check className="w-3.5 h-3.5 text-emerald-400" />
-                <span className="text-emerald-400">已复制到剪贴板</span>
+                <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                <span className="text-emerald-600 dark:text-emerald-400 font-medium">已复制到剪贴板</span>
               </>
             ) : (
               <>
-                <Copy className="w-3.5 h-3.5 text-gray-400" />
+                <Copy className="w-3.5 h-3.5 text-gray-500" />
                 <span>复制内容</span>
               </>
             )}
