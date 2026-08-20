@@ -20,7 +20,6 @@ function createWindow() {
     minWidth: 900,
     minHeight: 600,
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
-    trafficLightPosition: { x: 16, y: 16 },
     transparent: false,
     backgroundColor: '#18181b',
     vibrancy: 'under-window',
@@ -32,6 +31,11 @@ function createWindow() {
       webSecurity: true,
     },
   })
+
+  // Hide native macOS traffic lights so custom UI buttons have 100% control with zero ghosting/overlap
+  if (process.platform === 'darwin') {
+    win.setWindowButtonVisibility(false)
+  }
 
   // Set macOS application menu
   if (process.platform === 'darwin') {
@@ -191,6 +195,24 @@ ipcMain.handle('file:stats', async (_, filePath: string) => {
 
 ipcMain.handle('shell:showItemInFolder', async (_, filePath: string) => {
   shell.showItemInFolder(filePath)
+})
+
+// Window Controls
+ipcMain.handle('window:minimize', () => {
+  win?.minimize()
+})
+
+ipcMain.handle('window:maximize', () => {
+  if (!win) return
+  if (win.isMaximized()) {
+    win.unmaximize()
+  } else {
+    win.maximize()
+  }
+})
+
+ipcMain.handle('window:close', () => {
+  win?.close()
 })
 
 app.whenReady().then(createWindow)

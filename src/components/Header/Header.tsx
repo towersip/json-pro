@@ -72,29 +72,42 @@ export const HeaderComponent: React.FC<HeaderProps> = ({
     <header className="flex flex-col border-b border-gray-200 dark:border-[#2d2d30] bg-[#f8f9fa] dark:bg-[#1e1e20] select-none transition-colors">
       {/* Top Window Drag Bar / Tabs Row */}
       <div className="flex items-center h-11 px-2 border-b border-gray-200 dark:border-[#2a2a2e] justify-between relative" style={{ WebkitAppRegion: 'drag' } as any}>
-        {/* Left: macOS Traffic lights spacing & Tabs */}
+        {/* Left: macOS Window Traffic Lights Controls & Tabs */}
         <div className="flex items-center space-x-1.5 overflow-x-auto no-scrollbar max-w-[65%] z-10" style={{ WebkitAppRegion: 'no-drag' } as any}>
           {isMac && (
-            isElectron ? (
-              /* Electron 原生模式：纯透明占位，由 macOS 系统原生渲染红绿灯，避免重叠重影 */
-              <div className="w-[74px] flex-shrink-0" />
-            ) : (
-              /* Web 浏览器预览模式：渲染极简无彩色的灰色圆点 */
-              <div className="w-20 flex-shrink-0 flex items-center pl-2 space-x-2 select-none py-1">
-                <div
-                  className="w-3 h-3 rounded-full bg-gray-400/40 dark:bg-[#48484e] hover:bg-gray-500/60 dark:hover:bg-[#5e5e66] transition-colors cursor-pointer"
-                  title="关闭"
-                />
-                <div
-                  className="w-3 h-3 rounded-full bg-gray-400/40 dark:bg-[#48484e] hover:bg-gray-500/60 dark:hover:bg-[#5e5e66] transition-colors cursor-pointer"
-                  title="最小化"
-                />
-                <div
-                  className="w-3 h-3 rounded-full bg-gray-400/40 dark:bg-[#48484e] hover:bg-gray-500/60 dark:hover:bg-[#5e5e66] transition-colors cursor-pointer"
-                  title="全屏/分屏"
-                />
-              </div>
-            )
+            <div className="w-20 flex-shrink-0 flex items-center pl-2 space-x-2 select-none py-1 group/traffic">
+              <button
+                onClick={() => {
+                  if (window.electronAPI?.closeWindow) {
+                    window.electronAPI.closeWindow()
+                  } else if (activeTab) {
+                    onCloseTab(activeTab.id)
+                  }
+                }}
+                className="w-3 h-3 rounded-full bg-gray-400/50 dark:bg-[#48484e] hover:bg-gray-500 dark:hover:bg-[#606068] transition-colors flex items-center justify-center cursor-pointer shadow-2xs focus:outline-none"
+                title="关闭窗口"
+              />
+              <button
+                onClick={() => {
+                  if (window.electronAPI?.minimizeWindow) {
+                    window.electronAPI.minimizeWindow()
+                  }
+                }}
+                className="w-3 h-3 rounded-full bg-gray-400/50 dark:bg-[#48484e] hover:bg-gray-500 dark:hover:bg-[#606068] transition-colors flex items-center justify-center cursor-pointer shadow-2xs focus:outline-none"
+                title="最小化"
+              />
+              <button
+                onClick={() => {
+                  if (window.electronAPI?.maximizeWindow) {
+                    window.electronAPI.maximizeWindow()
+                  } else if (onToggleSplitView) {
+                    onToggleSplitView()
+                  }
+                }}
+                className="w-3 h-3 rounded-full bg-gray-400/50 dark:bg-[#48484e] hover:bg-gray-500 dark:hover:bg-[#606068] transition-colors flex items-center justify-center cursor-pointer shadow-2xs focus:outline-none"
+                title="最大化 / 缩放"
+              />
+            </div>
           )}
 
           {tabs.map((tab) => {

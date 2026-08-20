@@ -9,6 +9,9 @@ export interface ElectronAPI {
   getFileStats: (filePath: string) => Promise<{ size: number; mtime: number } | null>
   showItemInFolder: (filePath: string) => Promise<void>
   onFileDrop: (callback: (filePath: string) => void) => () => void
+  minimizeWindow: () => Promise<void>
+  maximizeWindow: () => Promise<void>
+  closeWindow: () => Promise<void>
   isMac: boolean
 }
 
@@ -27,6 +30,9 @@ const api: ElectronAPI = {
       ipcRenderer.removeListener('app:open-file', handler)
     }
   },
+  minimizeWindow: () => ipcRenderer.invoke('window:minimize'),
+  maximizeWindow: () => ipcRenderer.invoke('window:maximize'),
+  closeWindow: () => ipcRenderer.invoke('window:close'),
   isMac: process.platform === 'darwin'
 }
 
