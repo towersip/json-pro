@@ -15,7 +15,8 @@ import {
   Sun,
   Moon,
   Laptop,
-  Palette
+  Palette,
+  Columns2
 } from 'lucide-react'
 import { TabItem, ViewMode } from '../../types'
 import { ThemeMode, AccentColor, ACCENT_PALETTES } from '../../hooks/useTheme'
@@ -26,6 +27,7 @@ interface HeaderProps {
   activeTabId: string
   theme: ThemeMode
   accent: AccentColor
+  isSplitView?: boolean
   onSelectTab: (id: string) => void
   onCloseTab: (id: string) => void
   onNewTab: () => void
@@ -36,6 +38,7 @@ interface HeaderProps {
   onToggleTheme: () => void
   onSetTheme: (theme: ThemeMode) => void
   onSetAccent: (accent: AccentColor) => void
+  onToggleSplitView?: () => void
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -43,6 +46,7 @@ export const Header: React.FC<HeaderProps> = ({
   activeTabId,
   theme,
   accent,
+  isSplitView = false,
   onSelectTab,
   onCloseTab,
   onNewTab,
@@ -53,6 +57,7 @@ export const Header: React.FC<HeaderProps> = ({
   onToggleTheme,
   onSetTheme,
   onSetAccent,
+  onToggleSplitView,
 }) => {
   const [showThemeMenu, setShowThemeMenu] = useState(false)
   const [showPaletteMenu, setShowPaletteMenu] = useState(false)
@@ -64,7 +69,7 @@ export const Header: React.FC<HeaderProps> = ({
       {/* Top Window Drag Bar / Tabs Row */}
       <div className="flex items-center h-11 px-2 border-b border-gray-200 dark:border-[#2a2a2e] justify-between relative" style={{ WebkitAppRegion: 'drag' } as any}>
         {/* Left: macOS Traffic lights spacing & Tabs */}
-        <div className="flex items-center space-x-1.5 overflow-x-auto no-scrollbar max-w-[70%] z-10" style={{ WebkitAppRegion: 'no-drag' } as any}>
+        <div className="flex items-center space-x-1.5 overflow-x-auto no-scrollbar max-w-[65%] z-10" style={{ WebkitAppRegion: 'no-drag' } as any}>
           {isMac && <div className="w-16 flex-shrink-0" />}
 
           {tabs.map((tab) => {
@@ -113,8 +118,29 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
         </div>
 
-        {/* Right: Quick Actions, Palette Picker & Theme Switcher */}
+        {/* Right: Quick Actions, Split Toggle, Palette & Theme */}
         <div className="flex items-center space-x-1.5 z-10" style={{ WebkitAppRegion: 'no-drag' } as any}>
+          {/* Split View Toggle */}
+          {onToggleSplitView && (
+            <button
+              onClick={onToggleSplitView}
+              title={`分屏查看两份 JSON (${isSplitView ? '点击恢复单屏' : '点击开启左右双栏分屏'})`}
+              style={{
+                backgroundColor: isSplitView ? 'var(--accent-subtle)' : undefined,
+                color: isSplitView ? 'var(--accent-primary)' : undefined,
+                borderColor: isSplitView ? 'var(--accent-border)' : undefined,
+              }}
+              className={`flex items-center space-x-1 px-2.5 h-8 rounded-lg text-xs font-medium border transition-colors ${
+                isSplitView
+                  ? 'font-bold shadow-xs'
+                  : 'bg-gray-200/70 hover:bg-gray-300/70 dark:bg-[#27272a] dark:hover:bg-[#323238] text-gray-700 dark:text-gray-200 border-gray-300 dark:border-[#3a3a40]'
+              }`}
+            >
+              <Columns2 className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{isSplitView ? '退出分屏' : '双屏对比'}</span>
+            </button>
+          )}
+
           {/* Accent Color Swatch Picker */}
           <div className="relative">
             <button
@@ -261,113 +287,115 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
       </div>
 
-      {/* Secondary Bar: View Mode Switcher */}
-      <div className="flex items-center justify-between px-3 py-1.5 bg-[#f0f2f5] dark:bg-[#18181b] transition-colors">
-        {/* View Mode Navigation Pills */}
-        <div className="flex items-center space-x-1 p-0.5 bg-gray-200/80 dark:bg-[#202024] rounded-lg border border-gray-300 dark:border-[#2d2d32]">
-          <button
-            onClick={() => onChangeViewMode('tree')}
-            style={{
-              backgroundColor: activeTab?.viewMode === 'tree' ? 'var(--accent-primary)' : undefined,
-              color: activeTab?.viewMode === 'tree' ? '#ffffff' : undefined,
-            }}
-            className={`flex items-center space-x-1.5 px-3 py-1 rounded-md text-xs font-medium transition-colors ${
-              activeTab?.viewMode === 'tree'
-                ? 'shadow-sm'
-                : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200 hover:bg-black/5 dark:hover:bg-white/5'
-            }`}
-          >
-            <Layers className="w-3.5 h-3.5" />
-            <span>树形视图 (Tree)</span>
-          </button>
+      {/* Secondary Bar: Single Pane View Mode Switcher (Shown when not in split mode) */}
+      {!isSplitView && (
+        <div className="flex items-center justify-between px-3 py-1.5 bg-[#f0f2f5] dark:bg-[#18181b] transition-colors">
+          {/* View Mode Navigation Pills */}
+          <div className="flex items-center space-x-1 p-0.5 bg-gray-200/80 dark:bg-[#202024] rounded-lg border border-gray-300 dark:border-[#2d2d32]">
+            <button
+              onClick={() => onChangeViewMode('tree')}
+              style={{
+                backgroundColor: activeTab?.viewMode === 'tree' ? 'var(--accent-primary)' : undefined,
+                color: activeTab?.viewMode === 'tree' ? '#ffffff' : undefined,
+              }}
+              className={`flex items-center space-x-1.5 px-3 py-1 rounded-md text-xs font-medium transition-colors ${
+                activeTab?.viewMode === 'tree'
+                  ? 'shadow-sm'
+                  : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200 hover:bg-black/5 dark:hover:bg-white/5'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>树形视图 (Tree)</span>
+            </button>
 
-          <button
-            onClick={() => onChangeViewMode('table')}
-            style={{
-              backgroundColor: activeTab?.viewMode === 'table' ? 'var(--accent-primary)' : undefined,
-              color: activeTab?.viewMode === 'table' ? '#ffffff' : undefined,
-            }}
-            className={`flex items-center space-x-1.5 px-3 py-1 rounded-md text-xs font-medium transition-colors ${
-              activeTab?.viewMode === 'table'
-                ? 'shadow-sm'
-                : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200 hover:bg-black/5 dark:hover:bg-white/5'
-            }`}
-          >
-            <TableIcon className="w-3.5 h-3.5" />
-            <span>表格视图 (Table)</span>
-          </button>
+            <button
+              onClick={() => onChangeViewMode('table')}
+              style={{
+                backgroundColor: activeTab?.viewMode === 'table' ? 'var(--accent-primary)' : undefined,
+                color: activeTab?.viewMode === 'table' ? '#ffffff' : undefined,
+              }}
+              className={`flex items-center space-x-1.5 px-3 py-1 rounded-md text-xs font-medium transition-colors ${
+                activeTab?.viewMode === 'table'
+                  ? 'shadow-sm'
+                  : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200 hover:bg-black/5 dark:hover:bg-white/5'
+              }`}
+            >
+              <TableIcon className="w-3.5 h-3.5" />
+              <span>表格视图 (Table)</span>
+            </button>
 
-          <button
-            onClick={() => onChangeViewMode('editor')}
-            style={{
-              backgroundColor: activeTab?.viewMode === 'editor' ? 'var(--accent-primary)' : undefined,
-              color: activeTab?.viewMode === 'editor' ? '#ffffff' : undefined,
-            }}
-            className={`flex items-center space-x-1.5 px-3 py-1 rounded-md text-xs font-medium transition-colors ${
-              activeTab?.viewMode === 'editor'
-                ? 'shadow-sm'
-                : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200 hover:bg-black/5 dark:hover:bg-white/5'
-            }`}
-          >
-            <Code2 className="w-3.5 h-3.5" />
-            <span>代码视图 (Raw)</span>
-          </button>
+            <button
+              onClick={() => onChangeViewMode('editor')}
+              style={{
+                backgroundColor: activeTab?.viewMode === 'editor' ? 'var(--accent-primary)' : undefined,
+                color: activeTab?.viewMode === 'editor' ? '#ffffff' : undefined,
+              }}
+              className={`flex items-center space-x-1.5 px-3 py-1 rounded-md text-xs font-medium transition-colors ${
+                activeTab?.viewMode === 'editor'
+                  ? 'shadow-sm'
+                  : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200 hover:bg-black/5 dark:hover:bg-white/5'
+              }`}
+            >
+              <Code2 className="w-3.5 h-3.5" />
+              <span>代码视图 (Raw)</span>
+            </button>
 
-          <button
-            onClick={() => onChangeViewMode('stats')}
-            style={{
-              backgroundColor: activeTab?.viewMode === 'stats' ? 'var(--accent-primary)' : undefined,
-              color: activeTab?.viewMode === 'stats' ? '#ffffff' : undefined,
-            }}
-            className={`flex items-center space-x-1.5 px-3 py-1 rounded-md text-xs font-medium transition-colors ${
-              activeTab?.viewMode === 'stats'
-                ? 'shadow-sm'
-                : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200 hover:bg-black/5 dark:hover:bg-white/5'
-            }`}
-          >
-            <BarChart3 className="w-3.5 h-3.5" />
-            <span>结构与指标 (Stats)</span>
-          </button>
+            <button
+              onClick={() => onChangeViewMode('stats')}
+              style={{
+                backgroundColor: activeTab?.viewMode === 'stats' ? 'var(--accent-primary)' : undefined,
+                color: activeTab?.viewMode === 'stats' ? '#ffffff' : undefined,
+              }}
+              className={`flex items-center space-x-1.5 px-3 py-1 rounded-md text-xs font-medium transition-colors ${
+                activeTab?.viewMode === 'stats'
+                  ? 'shadow-sm'
+                  : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200 hover:bg-black/5 dark:hover:bg-white/5'
+              }`}
+            >
+              <BarChart3 className="w-3.5 h-3.5" />
+              <span>结构与指标 (Stats)</span>
+            </button>
 
-          <button
-            onClick={() => onChangeViewMode('diff')}
-            style={{
-              backgroundColor: activeTab?.viewMode === 'diff' ? 'var(--accent-primary)' : undefined,
-              color: activeTab?.viewMode === 'diff' ? '#ffffff' : undefined,
-            }}
-            className={`flex items-center space-x-1.5 px-3 py-1 rounded-md text-xs font-medium transition-colors ${
-              activeTab?.viewMode === 'diff'
-                ? 'shadow-sm'
-                : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200 hover:bg-black/5 dark:hover:bg-white/5'
-            }`}
-          >
-            <GitCompare className="w-3.5 h-3.5" />
-            <span>差异对比 (Diff)</span>
-          </button>
-        </div>
-
-        {/* Status Indicator */}
-        {activeTab && (
-          <div className="flex items-center space-x-3 text-xs text-gray-500 dark:text-gray-400 font-mono">
-            {activeTab.stats?.parseTimeMs !== undefined && (
-              <span className="flex items-center text-emerald-600 dark:text-emerald-400/90 font-medium">
-                <Check className="w-3 h-3 mr-1" />
-                解析耗时: {activeTab.stats.parseTimeMs}ms
-              </span>
-            )}
-            {activeTab.stats?.totalNodes !== undefined && (
-              <span>
-                节点: <strong className="text-gray-800 dark:text-gray-200">{activeTab.stats.totalNodes.toLocaleString()}</strong>
-              </span>
-            )}
-            {activeTab.stats?.maxDepth !== undefined && (
-              <span>
-                最大深度: <strong className="text-gray-800 dark:text-gray-200">{activeTab.stats.maxDepth}</strong>
-              </span>
-            )}
+            <button
+              onClick={() => onChangeViewMode('diff')}
+              style={{
+                backgroundColor: activeTab?.viewMode === 'diff' ? 'var(--accent-primary)' : undefined,
+                color: activeTab?.viewMode === 'diff' ? '#ffffff' : undefined,
+              }}
+              className={`flex items-center space-x-1.5 px-3 py-1 rounded-md text-xs font-medium transition-colors ${
+                activeTab?.viewMode === 'diff'
+                  ? 'shadow-sm'
+                  : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200 hover:bg-black/5 dark:hover:bg-white/5'
+              }`}
+            >
+              <GitCompare className="w-3.5 h-3.5" />
+              <span>差异对比 (Diff)</span>
+            </button>
           </div>
-        )}
-      </div>
+
+          {/* Status Indicator */}
+          {activeTab && (
+            <div className="flex items-center space-x-3 text-xs text-gray-500 dark:text-gray-400 font-mono">
+              {activeTab.stats?.parseTimeMs !== undefined && (
+                <span className="flex items-center text-emerald-600 dark:text-emerald-400/90 font-medium">
+                  <Check className="w-3 h-3 mr-1" />
+                  解析耗时: {activeTab.stats.parseTimeMs}ms
+                </span>
+              )}
+              {activeTab.stats?.totalNodes !== undefined && (
+                <span>
+                  节点: <strong className="text-gray-800 dark:text-gray-200">{activeTab.stats.totalNodes.toLocaleString()}</strong>
+                </span>
+              )}
+              {activeTab.stats?.maxDepth !== undefined && (
+                <span>
+                  最大深度: <strong className="text-gray-800 dark:text-gray-200">{activeTab.stats.maxDepth}</strong>
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+      )}
     </header>
   )
 }
