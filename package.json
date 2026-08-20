@@ -2,7 +2,7 @@
   "name": "mac-json-pro",
   "version": "1.0.0",
   "type": "module",
-  "description": "High-Performance macOS Large JSON Viewer, Formatter and Structural Analyzer",
+  "description": "Cross-Platform High-Performance Large JSON/JSONL Viewer, Formatter and Structural Analyzer (macOS, Windows, Linux, Web)",
   "main": "dist-electron/main.js",
   "author": {
     "name": "Linian",
@@ -20,7 +20,10 @@
     "preview": "vite preview",
     "app:build": "npm run build && electron-builder --mac",
     "app:dmg": "npm run build && electron-builder --mac dmg",
-    "app:zip": "npm run build && electron-builder --mac zip"
+    "app:zip": "npm run build && electron-builder --mac zip",
+    "app:win": "npm run build && electron-builder --win",
+    "app:linux": "npm run build && electron-builder --linux",
+    "app:all": "npm run build && electron-builder -mwl"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",

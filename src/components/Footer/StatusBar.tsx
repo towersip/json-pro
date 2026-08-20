@@ -18,6 +18,12 @@ interface StatusBarProps {
 }
 
 export const StatusBarComponent: React.FC<StatusBarProps> = ({ activeTab, onOpenAbout }) => {
+  const isMac = typeof window !== 'undefined' && (
+    !!window.electronAPI?.isMac ||
+    /Mac|Macintosh|Apple/i.test(navigator.userAgent || '')
+  )
+  const modKey = isMac ? '⌘' : 'Ctrl+'
+
   return (
     <footer className="h-6 bg-gray-100 dark:bg-[#141416] border-t border-gray-200 dark:border-[#27272a] px-3 flex items-center justify-between text-[11px] text-gray-500 dark:text-gray-400 select-none font-mono transition-colors z-20">
       {/* Left: Document Metrics */}
@@ -66,11 +72,11 @@ export const StatusBarComponent: React.FC<StatusBarProps> = ({ activeTab, onOpen
 
       {/* Middle: Quick Shortcuts Guide */}
       <div className="hidden lg:flex items-center space-x-3 text-[10px] text-gray-400 dark:text-gray-500 font-sans">
-        <span>⌘O 打开</span>
+        <span>{modKey}O 打开</span>
         <span>•</span>
-        <span>⌘\ 分屏</span>
+        <span>{modKey}\ 分屏</span>
         <span>•</span>
-        <span>⌘1~5 视图</span>
+        <span>{modKey}1~5 视图</span>
       </div>
 
       {/* Right: Engine status & About App Trigger */}
@@ -83,10 +89,10 @@ export const StatusBarComponent: React.FC<StatusBarProps> = ({ activeTab, onOpen
         <button
           onClick={onOpenAbout}
           className="flex items-center space-x-1 hover:text-blue-600 dark:hover:text-blue-400 text-gray-500 dark:text-gray-400 transition-colors"
-          title="关于 MacJSON Pro"
+          title="关于 JSON Pro (About)"
         >
           <img src="/logo.svg" alt="logo" className="w-3 h-3" />
-          <span className="font-bold">MacJSON Pro v1.0.0</span>
+          <span className="font-bold">JSON Pro v1.0.0</span>
         </button>
       </div>
     </footer>

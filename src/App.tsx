@@ -560,7 +560,63 @@ export function App() {
     handleExecuteJsonPathForTab(targetTabId, '')
   }, [handleExecuteJsonPathForTab])
 
-  // Handle Drag & Drop
+  // Stable refs for menu actions
+  const menuActionsRef = useRef({
+    handleNewTab,
+    handleToggleSplitView,
+    handleChangeViewModeForTab,
+    setIsAboutModalOpen,
+    setIsExportModalOpen,
+    setIsSampleModalOpen,
+    activeTabId,
+  })
+
+  useEffect(() => {
+    menuActionsRef.current = {
+      handleNewTab,
+      handleToggleSplitView,
+      handleChangeViewModeForTab,
+      setIsAboutModalOpen,
+      setIsExportModalOpen,
+      setIsSampleModalOpen,
+      activeTabId,
+    }
+  })
+
+  // Electron Menu Listeners (Registered once on mount)
+  useEffect(() => {
+    if (!window.electronAPI?.onMenuAction) return
+
+    const cleanupAbout = window.electronAPI.onMenuAction('app:open-about', () => {
+      menuActionsRef.current.setIsAboutModalOpen(true)
+    })
+    const cleanupNewTab = window.electronAPI.onMenuAction('app:new-tab', () => {
+      menuActionsRef.current.handleNewTab()
+    })
+    const cleanupExport = window.electronAPI.onMenuAction('app:export', () => {
+      menuActionsRef.current.setIsExportModalOpen(true)
+    })
+    const cleanupSample = window.electronAPI.onMenuAction('app:sample-data', () => {
+      menuActionsRef.current.setIsSampleModalOpen(true)
+    })
+    const cleanupSwitchView = window.electronAPI.onMenuAction('app:switch-view', (mode: ViewMode) => {
+      menuActionsRef.current.handleChangeViewModeForTab(menuActionsRef.current.activeTabId, mode)
+    })
+    const cleanupToggleSplit = window.electronAPI.onMenuAction('app:toggle-split', () => {
+      menuActionsRef.current.handleToggleSplitView()
+    })
+
+    return () => {
+      cleanupAbout?.()
+      cleanupNewTab?.()
+      cleanupExport?.()
+      cleanupSample?.()
+      cleanupSwitchView?.()
+      cleanupToggleSplit?.()
+    }
+  }, [])
+
+  // Handle Drag & Drop & File Open
   useEffect(() => {
     const handleDragOver = (e: DragEvent) => {
       e.preventDefault()
@@ -630,7 +686,7 @@ export function App() {
     window.addEventListener('dragover', handleDragOver)
     window.addEventListener('drop', handleDrop)
 
-    // Electron drop listener & Menu action listeners
+    // Electron drop listener
     const cleanupDrop = window.electronAPI?.onFileDrop(async (filePath) => {
       const fileName = filePath.split('/').pop() || 'file.json'
       const isJsonL = fileName.endsWith('.jsonl') || fileName.endsWith('.ndjson')
@@ -685,37 +741,12 @@ export function App() {
       }
     })
 
-    const cleanupAbout = window.electronAPI?.onMenuAction('app:open-about', () => {
-      setIsAboutModalOpen(true)
-    })
-    const cleanupNewTab = window.electronAPI?.onMenuAction('app:new-tab', () => {
-      handleNewTab()
-    })
-    const cleanupExport = window.electronAPI?.onMenuAction('app:export', () => {
-      setIsExportModalOpen(true)
-    })
-    const cleanupSample = window.electronAPI?.onMenuAction('app:sample-data', () => {
-      setIsSampleModalOpen(true)
-    })
-    const cleanupSwitchView = window.electronAPI?.onMenuAction('app:switch-view', (mode: ViewMode) => {
-      handleChangeViewModeForTab(activeTabId, mode)
-    })
-    const cleanupToggleSplit = window.electronAPI?.onMenuAction('app:toggle-split', () => {
-      handleToggleSplitView()
-    })
-
     return () => {
       window.removeEventListener('dragover', handleDragOver)
       window.removeEventListener('drop', handleDrop)
       cleanupDrop?.()
-      cleanupAbout?.()
-      cleanupNewTab?.()
-      cleanupExport?.()
-      cleanupSample?.()
-      cleanupSwitchView?.()
-      cleanupToggleSplit?.()
     }
-  }, [parseTabContent, isSplitView, handleNewTab, handleChangeViewModeForTab, handleToggleSplitView, activeTabId])
+  }, [parseTabContent, isSplitView])
 
   // Keyboard Shortcuts
   useEffect(() => {

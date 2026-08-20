@@ -13,18 +13,175 @@ let win: BrowserWindow | null = null
 const preload = path.join(__dirname, 'preload.js')
 const url = process.env.VITE_DEV_SERVER_URL
 
+function sendToActiveWindow(channel: string, ...args: any[]) {
+  const targetWin = BrowserWindow.getFocusedWindow() || win
+  if (targetWin && targetWin.webContents && !targetWin.isDestroyed()) {
+    targetWin.webContents.send(channel, ...args)
+  }
+}
+
+function createApplicationMenu() {
+  const isMac = process.platform === 'darwin'
+
+  const macAppMenu: Electron.MenuItemConstructorOptions = {
+    label: 'MacJSON Pro',
+    submenu: [
+      {
+        label: '关于 MacJSON Pro',
+        click: () => sendToActiveWindow('app:open-about')
+      },
+      { type: 'separator' },
+      { role: 'services', label: '服务' },
+      { type: 'separator' },
+      { role: 'hide', label: '隐藏 MacJSON Pro' },
+      { role: 'hideOthers', label: '隐藏其他' },
+      { role: 'unhide', label: '显示全部' },
+      { type: 'separator' },
+      { role: 'quit', label: '退出 MacJSON Pro' }
+    ]
+  }
+
+  const fileMenu: Electron.MenuItemConstructorOptions = {
+    label: '文件',
+    submenu: [
+      {
+        label: '新建标签页',
+        accelerator: 'CmdOrCtrl+T',
+        click: () => sendToActiveWindow('app:new-tab')
+      },
+      {
+        label: '打开文件...',
+        accelerator: 'CmdOrCtrl+O',
+        click: async () => {
+          const res = await handleOpenFile()
+          if (!res.canceled && res.filePaths.length > 0) {
+            sendToActiveWindow('app:open-file', res.filePaths[0])
+          }
+        }
+      },
+      {
+        label: '导出数据...',
+        accelerator: 'CmdOrCtrl+E',
+        click: () => sendToActiveWindow('app:export')
+      },
+      { type: 'separator' },
+      {
+        label: '载入测试大文件样本...',
+        click: () => sendToActiveWindow('app:sample-data')
+      },
+      { type: 'separator' },
+      isMac ? { role: 'close', label: '关闭窗口' } : { role: 'quit', label: '退出' }
+    ]
+  }
+
+  const editMenu: Electron.MenuItemConstructorOptions = {
+    label: '编辑',
+    submenu: [
+      { role: 'undo', label: '撤销' },
+      { role: 'redo', label: '重做' },
+      { type: 'separator' },
+      { role: 'cut', label: '剪切' },
+      { role: 'copy', label: '复制' },
+      { role: 'paste', label: '粘贴' },
+      { role: 'selectAll', label: '全选' }
+    ]
+  }
+
+  const viewMenu: Electron.MenuItemConstructorOptions = {
+    label: '视图',
+    submenu: [
+      {
+        label: '树形视图 (Tree)',
+        accelerator: 'CmdOrCtrl+1',
+        click: () => sendToActiveWindow('app:switch-view', 'tree')
+      },
+      {
+        label: '表格视图 (Table)',
+        accelerator: 'CmdOrCtrl+2',
+        click: () => sendToActiveWindow('app:switch-view', 'table')
+      },
+      {
+        label: '源码视图 (Raw)',
+        accelerator: 'CmdOrCtrl+3',
+        click: () => sendToActiveWindow('app:switch-view', 'editor')
+      },
+      {
+        label: '指标分析 (Stats)',
+        accelerator: 'CmdOrCtrl+4',
+        click: () => sendToActiveWindow('app:switch-view', 'stats')
+      },
+      {
+        label: '差异比对 (Diff)',
+        accelerator: 'CmdOrCtrl+5',
+        click: () => sendToActiveWindow('app:switch-view', 'diff')
+      },
+      { type: 'separator' },
+      {
+        label: '开启/退出双屏分屏',
+        accelerator: 'CmdOrCtrl+\\',
+        click: () => sendToActiveWindow('app:toggle-split')
+      },
+      { type: 'separator' },
+      { role: 'reload', label: '刷新' },
+      { role: 'toggleDevTools', label: '切换开发者工具' },
+      { type: 'separator' },
+      { role: 'resetZoom', label: '实际大小' },
+      { role: 'zoomIn', label: '放大' },
+      { role: 'zoomOut', label: '缩小' },
+      { type: 'separator' },
+      { role: 'togglefullscreen', label: '全屏切换' }
+    ]
+  }
+
+  const windowMenu: Electron.MenuItemConstructorOptions = {
+    label: '窗口',
+    submenu: [
+      { role: 'minimize', label: '最小化' },
+      { role: 'zoom', label: '缩放' },
+      { type: 'separator' },
+      { role: 'front', label: '前置全部窗口' }
+    ]
+  }
+
+  const helpMenu: Electron.MenuItemConstructorOptions = {
+    label: '帮助',
+    submenu: [
+      {
+        label: '关于 MacJSON Pro',
+        click: () => sendToActiveWindow('app:open-about')
+      },
+      {
+        label: '访问 GitHub 开源主页',
+        click: () => shell.openExternal('https://github.com/linian/mac-json-pro')
+      }
+    ]
+  }
+
+  const template: Electron.MenuItemConstructorOptions[] = isMac
+    ? [macAppMenu, fileMenu, editMenu, viewMenu, windowMenu, helpMenu]
+    : [fileMenu, editMenu, viewMenu, windowMenu, helpMenu]
+
+  const menu = Menu.buildFromTemplate(template)
+  Menu.setApplicationMenu(menu)
+}
+
 function createWindow() {
+  const isMac = process.platform === 'darwin'
+  const iconPath = path.join(process.env.VITE_PUBLIC || '', 'icon.png')
+
   win = new BrowserWindow({
     width: 1300,
     height: 860,
     minWidth: 900,
     minHeight: 600,
-    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
-    trafficLightPosition: { x: 16, y: 16 },
+    title: 'MacJSON Pro - 大文件 JSON 查看器与分析工具',
+    titleBarStyle: isMac ? 'hiddenInset' : 'default',
+    trafficLightPosition: isMac ? { x: 16, y: 16 } : undefined,
+    icon: fs.existsSync(iconPath) ? iconPath : undefined,
     transparent: false,
     backgroundColor: '#18181b',
-    vibrancy: 'under-window',
-    visualEffectState: 'active',
+    vibrancy: isMac ? 'under-window' : undefined,
+    visualEffectState: isMac ? 'active' : undefined,
     webPreferences: {
       preload,
       nodeIntegration: false,
@@ -33,128 +190,7 @@ function createWindow() {
     },
   })
 
-  // Set macOS application menu
-  if (process.platform === 'darwin') {
-    const template: Electron.MenuItemConstructorOptions[] = [
-      {
-        label: 'MacJSON Pro',
-        submenu: [
-          {
-            label: '关于 MacJSON Pro',
-            click: () => win?.webContents.send('app:open-about')
-          },
-          { type: 'separator' },
-          { role: 'services', label: '服务' },
-          { type: 'separator' },
-          { role: 'hide', label: '隐藏 MacJSON Pro' },
-          { role: 'hideOthers', label: '隐藏其他' },
-          { role: 'unhide', label: '显示全部' },
-          { type: 'separator' },
-          { role: 'quit', label: '退出 MacJSON Pro' }
-        ]
-      },
-      {
-        label: '文件',
-        submenu: [
-          {
-            label: '新建标签页',
-            accelerator: 'CmdOrCtrl+T',
-            click: () => win?.webContents.send('app:new-tab')
-          },
-          {
-            label: '打开文件...',
-            accelerator: 'CmdOrCtrl+O',
-            click: async () => {
-              const res = await handleOpenFile()
-              if (!res.canceled && res.filePaths.length > 0 && win) {
-                win.webContents.send('app:open-file', res.filePaths[0])
-              }
-            }
-          },
-          {
-            label: '导出数据...',
-            accelerator: 'CmdOrCtrl+E',
-            click: () => win?.webContents.send('app:export')
-          },
-          { type: 'separator' },
-          {
-            label: '载入测试大文件样本...',
-            click: () => win?.webContents.send('app:sample-data')
-          },
-          { type: 'separator' },
-          { role: 'close', label: '关闭窗口' }
-        ]
-      },
-      {
-        label: '编辑',
-        submenu: [
-          { role: 'undo', label: '撤销' },
-          { role: 'redo', label: '重做' },
-          { type: 'separator' },
-          { role: 'cut', label: '剪切' },
-          { role: 'copy', label: '复制' },
-          { role: 'paste', label: '粘贴' },
-          { role: 'selectAll', label: '全选' }
-        ]
-      },
-      {
-        label: '视图',
-        submenu: [
-          {
-            label: '树形视图 (Tree)',
-            accelerator: 'CmdOrCtrl+1',
-            click: () => win?.webContents.send('app:switch-view', 'tree')
-          },
-          {
-            label: '表格视图 (Table)',
-            accelerator: 'CmdOrCtrl+2',
-            click: () => win?.webContents.send('app:switch-view', 'table')
-          },
-          {
-            label: '源码视图 (Raw)',
-            accelerator: 'CmdOrCtrl+3',
-            click: () => win?.webContents.send('app:switch-view', 'editor')
-          },
-          {
-            label: '指标分析 (Stats)',
-            accelerator: 'CmdOrCtrl+4',
-            click: () => win?.webContents.send('app:switch-view', 'stats')
-          },
-          {
-            label: '差异比对 (Diff)',
-            accelerator: 'CmdOrCtrl+5',
-            click: () => win?.webContents.send('app:switch-view', 'diff')
-          },
-          { type: 'separator' },
-          {
-            label: '开启/退出双屏分屏',
-            accelerator: 'CmdOrCtrl+\\',
-            click: () => win?.webContents.send('app:toggle-split')
-          },
-          { type: 'separator' },
-          { role: 'reload', label: '刷新' },
-          { role: 'toggleDevTools', label: '开发者工具' },
-          { type: 'separator' },
-          { role: 'resetZoom', label: '实际大小' },
-          { role: 'zoomIn', label: '放大' },
-          { role: 'zoomOut', label: '缩小' },
-          { type: 'separator' },
-          { role: 'togglefullscreen', label: '全屏切换' }
-        ]
-      },
-      {
-        label: '窗口',
-        submenu: [
-          { role: 'minimize', label: '最小化' },
-          { role: 'zoom', label: '缩放' },
-          { type: 'separator' },
-          { role: 'front', label: '前置全部窗口' }
-        ]
-      }
-    ]
-    const menu = Menu.buildFromTemplate(template)
-    Menu.setApplicationMenu(menu)
-  }
+  createApplicationMenu()
 
   if (url) {
     win.loadURL(url)
@@ -169,8 +205,9 @@ function createWindow() {
 
 // IPC Handlers
 async function handleOpenFile() {
-  if (!win) return { canceled: true, filePaths: [] }
-  return dialog.showOpenDialog(win, {
+  const targetWin = BrowserWindow.getFocusedWindow() || win
+  if (!targetWin) return { canceled: true, filePaths: [] }
+  return dialog.showOpenDialog(targetWin, {
     title: '选择 JSON / JSONL 文件',
     properties: ['openFile'],
     filters: [
@@ -183,8 +220,9 @@ async function handleOpenFile() {
 ipcMain.handle('dialog:openFile', handleOpenFile)
 
 ipcMain.handle('dialog:saveFile', async (_, defaultName = 'export.json') => {
-  if (!win) return { canceled: true }
-  const result = await dialog.showSaveDialog(win, {
+  const targetWin = BrowserWindow.getFocusedWindow() || win
+  if (!targetWin) return { canceled: true }
+  const result = await dialog.showSaveDialog(targetWin, {
     title: '保存 JSON 文件',
     defaultPath: defaultName,
     filters: [
@@ -200,7 +238,6 @@ ipcMain.handle('dialog:saveFile', async (_, defaultName = 'export.json') => {
 ipcMain.handle('file:read', async (_, filePath: string) => {
   try {
     const stats = await fsPromises.stat(filePath)
-    // Read file in UTF-8
     const content = await fsPromises.readFile(filePath, 'utf-8')
     return { success: true, content, size: stats.size }
   } catch (err: any) {
@@ -244,21 +281,34 @@ ipcMain.handle('shell:showItemInFolder', async (_, filePath: string) => {
 
 // Window Controls
 ipcMain.handle('window:minimize', () => {
-  win?.minimize()
+  const targetWin = BrowserWindow.getFocusedWindow() || win
+  targetWin?.minimize()
 })
 
 ipcMain.handle('window:maximize', () => {
-  if (!win) return
-  if (win.isMaximized()) {
-    win.unmaximize()
+  const targetWin = BrowserWindow.getFocusedWindow() || win
+  if (!targetWin) return
+  if (targetWin.isMaximized()) {
+    targetWin.unmaximize()
   } else {
-    win.maximize()
+    targetWin.maximize()
   }
 })
 
 ipcMain.handle('window:close', () => {
-  win?.close()
+  const targetWin = BrowserWindow.getFocusedWindow() || win
+  targetWin?.close()
 })
+
+// System Info
+ipcMain.handle('app:get-system-info', () => ({
+  platform: process.platform,
+  arch: process.arch,
+  nodeVersion: process.versions.node,
+  electronVersion: process.versions.electron,
+  chromeVersion: process.versions.chrome,
+  v8Version: process.versions.v8,
+}))
 
 app.whenReady().then(createWindow)
 
@@ -274,10 +324,8 @@ app.on('activate', () => {
   }
 })
 
-// Handle opening files directly from macOS Finder (Open with...)
+// Handle opening files directly from OS
 app.on('open-file', (event, filePath) => {
   event.preventDefault()
-  if (win && win.webContents) {
-    win.webContents.send('app:open-file', filePath)
-  }
+  sendToActiveWindow('app:open-file', filePath)
 })

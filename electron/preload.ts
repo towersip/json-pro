@@ -1,5 +1,14 @@
 import { contextBridge, ipcRenderer } from 'electron'
 
+export interface SystemInfo {
+  platform: string
+  arch: string
+  nodeVersion: string
+  electronVersion: string
+  chromeVersion: string
+  v8Version: string
+}
+
 export interface ElectronAPI {
   openFileDialog: () => Promise<{ canceled: boolean; filePaths: string[] }>
   saveFileDialog: (defaultName?: string) => Promise<{ canceled: boolean; filePath?: string }>
@@ -13,7 +22,11 @@ export interface ElectronAPI {
   minimizeWindow: () => Promise<void>
   maximizeWindow: () => Promise<void>
   closeWindow: () => Promise<void>
+  getSystemInfo: () => Promise<SystemInfo>
+  platform: string
   isMac: boolean
+  isWindows: boolean
+  isLinux: boolean
 }
 
 const api: ElectronAPI = {
@@ -41,7 +54,11 @@ const api: ElectronAPI = {
   minimizeWindow: () => ipcRenderer.invoke('window:minimize'),
   maximizeWindow: () => ipcRenderer.invoke('window:maximize'),
   closeWindow: () => ipcRenderer.invoke('window:close'),
-  isMac: process.platform === 'darwin'
+  getSystemInfo: () => ipcRenderer.invoke('app:get-system-info'),
+  platform: process.platform,
+  isMac: process.platform === 'darwin',
+  isWindows: process.platform === 'win32',
+  isLinux: process.platform === 'linux'
 }
 
 contextBridge.exposeInMainWorld('electronAPI', api)

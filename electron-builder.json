@@ -67,5 +67,51 @@
         "path": "/Applications"
       }
     ]
+  },
+  "win": {
+    "icon": "public/app-icon.png",
+    "target": [
+      {
+        "target": "nsis",
+        "arch": ["x64", "arm64"]
+      },
+      {
+        "target": "portable",
+        "arch": ["x64"]
+      }
+    ],
+    "fileAssociations": [
+      {
+        "ext": "json",
+        "name": "JSON Document",
+        "role": "Viewer"
+      },
+      {
+        "ext": "jsonl",
+        "name": "JSON Lines Document",
+        "role": "Viewer"
+      }
+    ]
+  },
+  "nsis": {
+    "oneClick": false,
+    "allowToChangeInstallationDirectory": true,
+    "createDesktopShortcut": true,
+    "createStartMenuShortcut": true,
+    "shortcutName": "MacJSON Pro"
+  },
+  "linux": {
+    "icon": "public/app-icon.png",
+    "category": "Development",
+    "target": [
+      {
+        "target": "AppImage",
+        "arch": ["x64", "arm64"]
+      },
+      {
+        "target": "deb",
+        "arch": ["x64", "arm64"]
+      }
+    ]
   }
 }
