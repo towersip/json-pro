@@ -13,14 +13,70 @@ let win: BrowserWindow | null = null
 const preload = path.join(__dirname, 'preload.js')
 const url = process.env.VITE_DEV_SERVER_URL
 
+// Queue for files opened via double click / Open With / CLI args before renderer is ready
+let pendingOpenFiles: string[] = []
+
+function isSupportedDataFile(filePath: string): boolean {
+  if (!filePath || typeof filePath !== 'string') return false
+  const lower = filePath.toLowerCase()
+  return (
+    lower.endsWith('.json') ||
+    lower.endsWith('.jsonl') ||
+    lower.endsWith('.ndjson') ||
+    lower.endsWith('.geojson') ||
+    lower.endsWith('.txt')
+  )
+}
+
+function extractFilesFromArgv(argv: string[]): string[] {
+  const files: string[] = []
+  for (const arg of argv.slice(1)) {
+    if (!arg.startsWith('-') && !arg.startsWith('--') && isSupportedDataFile(arg) && fs.existsSync(arg)) {
+      files.push(path.resolve(arg))
+    }
+  }
+  return files
+}
+
+// Check files passed on initial launch
+const startupFiles = extractFilesFromArgv(process.argv)
+if (startupFiles.length > 0) {
+  pendingOpenFiles.push(...startupFiles)
+}
+
+// Single instance lock for Windows/Linux
+const gotTheLock = app.requestSingleInstanceLock()
+if (!gotTheLock) {
+  app.quit()
+} else {
+  app.on('second-instance', (_event, argv) => {
+    if (win) {
+      if (win.isMinimized()) win.restore()
+      win.show()
+      win.focus()
+
+      const newFiles = extractFilesFromArgv(argv)
+      for (const file of newFiles) {
+        sendToActiveWindow('app:open-file', file)
+      }
+    }
+  })
+}
+
 function sendToActiveWindow(channel: string, ...args: any[]) {
   const windows = BrowserWindow.getAllWindows()
   if (windows.length === 0 && win && !win.isDestroyed()) {
+    if (win.isMinimized()) win.restore()
+    win.show()
+    win.focus()
     win.webContents.send(channel, ...args)
     return
   }
   for (const targetWin of windows) {
     if (targetWin && targetWin.webContents && !targetWin.isDestroyed()) {
+      if (targetWin.isMinimized()) targetWin.restore()
+      targetWin.show()
+      targetWin.focus()
       targetWin.webContents.send(channel, ...args)
     }
   }
@@ -34,7 +90,9 @@ function createApplicationMenu() {
     submenu: [
       {
         label: '关于 JSON Pro',
-        click: () => sendToActiveWindow('app:open-about')
+        click: () => {
+          sendToActiveWindow('app:open-about')
+        }
       },
       { type: 'separator' },
       { role: 'services', label: '服务' },
@@ -204,6 +262,20 @@ function createWindow() {
     win.loadFile(path.join(process.env.DIST || '', 'index.html'))
   }
 
+  win.webContents.on('did-finish-load', () => {
+    // Flush any pending files after page is fully ready
+    if (pendingOpenFiles.length > 0) {
+      setTimeout(() => {
+        while (pendingOpenFiles.length > 0) {
+          const file = pendingOpenFiles.shift()
+          if (file && win && !win.isDestroyed()) {
+            win.webContents.send('app:open-file', file)
+          }
+        }
+      }, 300)
+    }
+  })
+
   win.on('closed', () => {
     win = null
   })
@@ -316,6 +388,13 @@ ipcMain.handle('app:get-system-info', () => ({
   v8Version: process.versions.v8,
 }))
 
+// Pending Open Files retrieval
+ipcMain.handle('app:get-pending-files', () => {
+  const files = [...pendingOpenFiles]
+  pendingOpenFiles = []
+  return files
+})
+
 app.whenReady().then(createWindow)
 
 app.on('window-all-closed', () => {
@@ -330,8 +409,12 @@ app.on('activate', () => {
   }
 })
 
-// Handle opening files directly from OS
+// Handle opening files directly from macOS Finder (Open with... or double click)
 app.on('open-file', (event, filePath) => {
   event.preventDefault()
-  sendToActiveWindow('app:open-file', filePath)
+  if (win && win.webContents && !win.webContents.isLoading()) {
+    win.webContents.send('app:open-file', filePath)
+  } else {
+    pendingOpenFiles.push(filePath)
+  }
 })

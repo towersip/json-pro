@@ -560,6 +560,70 @@ export function App() {
     handleExecuteJsonPathForTab(targetTabId, '')
   }, [handleExecuteJsonPathForTab])
 
+  // Open a file from file path (Double click in Finder / OS file association / Drop)
+  const openFileFromPath = useCallback(async (filePath: string) => {
+    if (!filePath) return
+    try {
+      const fileName = filePath.split('/').pop() || filePath.split('\\').pop() || 'file.json'
+      const isJsonL = fileName.endsWith('.jsonl') || fileName.endsWith('.ndjson')
+      const fileRes = await window.electronAPI?.readFile(filePath)
+      if (fileRes?.success && fileRes.content !== undefined) {
+        const newTabId = `tab-${Date.now()}`
+        const newTab: TabItem = {
+          id: newTabId,
+          title: fileName,
+          filePath,
+          fileSize: fileRes.size || fileRes.content.length,
+          rawText: fileRes.content,
+          flatNodes: [],
+          candidateArrays: [],
+          tableRows: [],
+          tableColumns: [],
+          isJsonL,
+          viewMode: 'tree',
+          searchQuery: '',
+          searchOptions: {
+            caseSensitive: false,
+            isRegex: false,
+            searchKeys: true,
+            searchValues: true,
+          },
+          jsonPathQuery: '',
+          isFiltered: false,
+          stats: {
+            fileSize: fileRes.size || fileRes.content.length,
+            totalNodes: 0,
+            totalKeys: 0,
+            maxDepth: 0,
+            arrayCount: 0,
+            objectCount: 0,
+            stringCount: 0,
+            numberCount: 0,
+            booleanCount: 0,
+            nullCount: 0,
+            typeDistribution: {},
+            topLevelKeys: [],
+            parseTimeMs: 0,
+          },
+          isLoading: true,
+          parseProgress: 15,
+        }
+
+        setTabs((prev) => {
+          // If only 1 tab and it's the unmodified initial welcome.json, replace it!
+          if (prev.length === 1 && prev[0].id === 'tab-1' && prev[0].title === 'welcome.json') {
+            return [newTab]
+          }
+          return [...prev, newTab]
+        })
+        setActiveTabId(newTabId)
+        parseTabContent(newTabId, fileRes.content, isJsonL, fileRes.size)
+      }
+    } catch (err) {
+      console.error('Failed to open file from path:', err)
+    }
+  }, [parseTabContent])
+
   // Stable refs for menu actions
   const menuActionsRef = useRef({
     handleNewTab,
@@ -583,13 +647,36 @@ export function App() {
     }
   })
 
-  // Electron Menu Listeners (Registered once on mount)
+  // Electron Menu Listeners & Pending Files on Startup (Registered once on mount)
   useEffect(() => {
-    if (!window.electronAPI?.onMenuAction) return
+    // 1. Process any pending files passed on startup (e.g. double clicked in Finder to launch)
+    if (window.electronAPI?.getPendingFiles) {
+      window.electronAPI.getPendingFiles().then((files) => {
+        if (files && files.length > 0) {
+          for (const f of files) {
+            openFileFromPath(f)
+          }
+        }
+      })
+    }
 
-    const cleanupAbout = window.electronAPI.onMenuAction('app:open-about', () => {
-      setIsAboutModalOpen(true)
+    if (!window.electronAPI) return
+
+    // 2. Listen for "About" menu click
+    const cleanupAbout = window.electronAPI.onOpenAbout
+      ? window.electronAPI.onOpenAbout(() => {
+          setIsAboutModalOpen(true)
+        })
+      : window.electronAPI.onMenuAction('app:open-about', () => {
+          setIsAboutModalOpen(true)
+        })
+
+    // 3. Listen for OS double click / Open with while app is already running
+    const cleanupDrop = window.electronAPI.onFileDrop((filePath) => {
+      openFileFromPath(filePath)
     })
+
+    // 4. Other menu actions
     const cleanupNewTab = window.electronAPI.onMenuAction('app:new-tab', () => {
       menuActionsRef.current.handleNewTab()
     })
@@ -608,15 +695,16 @@ export function App() {
 
     return () => {
       cleanupAbout?.()
+      cleanupDrop?.()
       cleanupNewTab?.()
       cleanupExport?.()
       cleanupSample?.()
       cleanupSwitchView?.()
       cleanupToggleSplit?.()
     }
-  }, [])
+  }, [openFileFromPath])
 
-  // Handle Drag & Drop & File Open
+  // Handle Drag & Drop in Web View
   useEffect(() => {
     const handleDragOver = (e: DragEvent) => {
       e.preventDefault()
@@ -686,65 +774,9 @@ export function App() {
     window.addEventListener('dragover', handleDragOver)
     window.addEventListener('drop', handleDrop)
 
-    // Electron drop listener
-    const cleanupDrop = window.electronAPI?.onFileDrop(async (filePath) => {
-      const fileName = filePath.split('/').pop() || 'file.json'
-      const isJsonL = fileName.endsWith('.jsonl') || fileName.endsWith('.ndjson')
-      const fileRes = await window.electronAPI?.readFile(filePath)
-      if (fileRes?.success && fileRes.content !== undefined) {
-        const newTabId = `tab-${Date.now()}`
-        const newTab: TabItem = {
-          id: newTabId,
-          title: fileName,
-          filePath,
-          fileSize: fileRes.size || fileRes.content.length,
-          rawText: fileRes.content,
-          flatNodes: [],
-          candidateArrays: [],
-          tableRows: [],
-          tableColumns: [],
-          isJsonL,
-          viewMode: 'tree',
-          searchQuery: '',
-          searchOptions: {
-            caseSensitive: false,
-            isRegex: false,
-            searchKeys: true,
-            searchValues: true,
-          },
-          jsonPathQuery: '',
-          isFiltered: false,
-          stats: {
-            fileSize: fileRes.size || fileRes.content.length,
-            totalNodes: 0,
-            totalKeys: 0,
-            maxDepth: 0,
-            arrayCount: 0,
-            objectCount: 0,
-            stringCount: 0,
-            numberCount: 0,
-            booleanCount: 0,
-            nullCount: 0,
-            typeDistribution: {},
-            topLevelKeys: [],
-            parseTimeMs: 0,
-          },
-          isLoading: true,
-          parseProgress: 15,
-        }
-        setTabs((prev) => [...prev, newTab])
-        setActiveTabId(newTabId)
-        if (isSplitView) {
-          setRightTabId(newTabId)
-        }
-        parseTabContent(newTabId, fileRes.content, isJsonL, fileRes.size)
-      }
-    })
-
     return () => {
       window.removeEventListener('dragover', handleDragOver)
       window.removeEventListener('drop', handleDrop)
-      cleanupDrop?.()
     }
   }, [parseTabContent, isSplitView])
 

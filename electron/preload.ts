@@ -19,6 +19,8 @@ export interface ElectronAPI {
   showItemInFolder: (filePath: string) => Promise<void>
   onFileDrop: (callback: (filePath: string) => void) => () => void
   onMenuAction: (channel: string, callback: (...args: any[]) => void) => () => void
+  onOpenAbout: (callback: () => void) => () => void
+  getPendingFiles: () => Promise<string[]>
   minimizeWindow: () => Promise<void>
   maximizeWindow: () => Promise<void>
   closeWindow: () => Promise<void>
@@ -51,6 +53,14 @@ const api: ElectronAPI = {
       ipcRenderer.removeListener(channel, handler)
     }
   },
+  onOpenAbout: (callback) => {
+    const handler = () => callback()
+    ipcRenderer.on('app:open-about', handler)
+    return () => {
+      ipcRenderer.removeListener('app:open-about', handler)
+    }
+  },
+  getPendingFiles: () => ipcRenderer.invoke('app:get-pending-files'),
   minimizeWindow: () => ipcRenderer.invoke('window:minimize'),
   maximizeWindow: () => ipcRenderer.invoke('window:maximize'),
   closeWindow: () => ipcRenderer.invoke('window:close'),
