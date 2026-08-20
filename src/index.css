@@ -5,6 +5,11 @@
 :root {
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI", Roboto, sans-serif;
   color-scheme: light dark;
+  --accent-primary: #6366f1;
+  --accent-hover: #4f46e5;
+  --accent-subtle: rgba(99, 102, 241, 0.15);
+  --accent-text: #818cf8;
+  --accent-border: rgba(99, 102, 241, 0.35);
 }
 
 body {
@@ -13,6 +18,26 @@ body {
   user-select: none;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+/* Dynamic Accent Utilities */
+.bg-accent {
+  background-color: var(--accent-primary) !important;
+}
+.hover\:bg-accent-hover:hover {
+  background-color: var(--accent-hover) !important;
+}
+.bg-accent-subtle {
+  background-color: var(--accent-subtle) !important;
+}
+.text-accent {
+  color: var(--accent-text) !important;
+}
+.border-accent {
+  border-color: var(--accent-border) !important;
+}
+.border-accent-primary {
+  border-color: var(--accent-primary) !important;
 }
 
 /* Dark theme custom scrollbar */

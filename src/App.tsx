@@ -16,7 +16,7 @@ import { AlertCircle, Loader2 } from 'lucide-react'
 
 export function App() {
   // Theme hook
-  const { theme, resolvedTheme, setTheme, toggleTheme } = useTheme()
+  const { theme, resolvedTheme, accent, setTheme, setAccent, toggleTheme } = useTheme()
 
   // Parser Worker
   const parserWorkerRef = useRef<Worker | null>(null)
@@ -590,6 +590,7 @@ export function App() {
         tabs={tabs}
         activeTabId={activeTabId}
         theme={theme}
+        accent={accent}
         onSelectTab={setActiveTabId}
         onCloseTab={handleCloseTab}
         onNewTab={handleNewTab}
@@ -599,6 +600,7 @@ export function App() {
         onChangeViewMode={handleChangeViewMode}
         onToggleTheme={toggleTheme}
         onSetTheme={setTheme}
+        onSetAccent={setAccent}
       />
 
       {/* Search and JSONPath Toolbar */}

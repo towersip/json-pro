@@ -14,16 +14,18 @@ import {
   FileJson,
   Sun,
   Moon,
-  Laptop
+  Laptop,
+  Palette
 } from 'lucide-react'
 import { TabItem, ViewMode } from '../../types'
-import { ThemeMode } from '../../hooks/useTheme'
+import { ThemeMode, AccentColor, ACCENT_PALETTES } from '../../hooks/useTheme'
 import { formatFileSize } from '../../services/fileService'
 
 interface HeaderProps {
   tabs: TabItem[]
   activeTabId: string
   theme: ThemeMode
+  accent: AccentColor
   onSelectTab: (id: string) => void
   onCloseTab: (id: string) => void
   onNewTab: () => void
@@ -33,12 +35,14 @@ interface HeaderProps {
   onChangeViewMode: (mode: ViewMode) => void
   onToggleTheme: () => void
   onSetTheme: (theme: ThemeMode) => void
+  onSetAccent: (accent: AccentColor) => void
 }
 
 export const Header: React.FC<HeaderProps> = ({
   tabs,
   activeTabId,
   theme,
+  accent,
   onSelectTab,
   onCloseTab,
   onNewTab,
@@ -48,8 +52,10 @@ export const Header: React.FC<HeaderProps> = ({
   onChangeViewMode,
   onToggleTheme,
   onSetTheme,
+  onSetAccent,
 }) => {
   const [showThemeMenu, setShowThemeMenu] = useState(false)
+  const [showPaletteMenu, setShowPaletteMenu] = useState(false)
   const activeTab = tabs.find((t) => t.id === activeTabId)
   const isMac = !!window.electronAPI?.isMac
 
@@ -73,7 +79,10 @@ export const Header: React.FC<HeaderProps> = ({
                     : 'text-gray-500 hover:text-gray-900 hover:bg-gray-200/60 dark:text-gray-400 dark:hover:text-gray-200 dark:hover:bg-[#232326] border-transparent'
                 }`}
               >
-                <FileJson className={`w-3.5 h-3.5 mr-1.5 flex-shrink-0 ${isActive ? 'text-blue-500 dark:text-blue-400' : 'text-gray-400 dark:text-gray-500'}`} />
+                <FileJson
+                  className="w-3.5 h-3.5 mr-1.5 flex-shrink-0"
+                  style={{ color: isActive ? 'var(--accent-primary)' : undefined }}
+                />
                 <span className="truncate max-w-[120px]">{tab.title}</span>
                 {tab.fileSize > 0 && (
                   <span className="ml-1.5 text-[10px] text-gray-400 dark:text-gray-500 font-mono">
@@ -104,12 +113,70 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
         </div>
 
-        {/* Right: Quick Action Buttons & Theme Switcher */}
+        {/* Right: Quick Actions, Palette Picker & Theme Switcher */}
         <div className="flex items-center space-x-1.5 z-10" style={{ WebkitAppRegion: 'no-drag' } as any}>
+          {/* Accent Color Swatch Picker */}
+          <div className="relative">
+            <button
+              onClick={() => {
+                setShowPaletteMenu(!showPaletteMenu)
+                setShowThemeMenu(false)
+              }}
+              title="切换主题色调"
+              className="flex items-center space-x-1 px-2 h-8 rounded-lg bg-gray-200/70 hover:bg-gray-300/70 dark:bg-[#27272a] dark:hover:bg-[#323238] text-gray-700 dark:text-gray-200 text-xs font-medium transition-colors border border-gray-300 dark:border-[#3a3a40]"
+            >
+              <span
+                className="w-3 h-3 rounded-full shadow-sm"
+                style={{ backgroundColor: ACCENT_PALETTES[accent]?.color || '#6366f1' }}
+              />
+              <Palette className="w-3.5 h-3.5 text-gray-500 dark:text-gray-400" />
+            </button>
+
+            {showPaletteMenu && (
+              <div className="absolute right-0 top-9 w-48 bg-white dark:bg-[#252528] border border-gray-200 dark:border-[#383840] rounded-xl shadow-xl p-2 z-50 animate-in fade-in zoom-in-95 duration-100">
+                <div className="text-[11px] font-semibold text-gray-500 dark:text-gray-400 mb-1.5 px-1 pb-1 border-b border-gray-100 dark:border-[#333338]">
+                  选择强调主题色
+                </div>
+                <div className="space-y-1">
+                  {(Object.keys(ACCENT_PALETTES) as AccentColor[]).map((key) => {
+                    const item = ACCENT_PALETTES[key]
+                    const isSelected = accent === key
+                    return (
+                      <button
+                        key={key}
+                        onClick={() => {
+                          onSetAccent(key)
+                          setShowPaletteMenu(false)
+                        }}
+                        className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between transition-colors ${
+                          isSelected
+                            ? 'bg-gray-100 dark:bg-white/10 font-bold'
+                            : 'hover:bg-gray-50 dark:hover:bg-white/5 text-gray-700 dark:text-gray-300'
+                        }`}
+                      >
+                        <div className="flex items-center space-x-2">
+                          <span
+                            className="w-3.5 h-3.5 rounded-full shadow-xs flex-shrink-0"
+                            style={{ backgroundColor: item.color }}
+                          />
+                          <span className="text-[11px]">{item.label}</span>
+                        </div>
+                        {isSelected && <Check className="w-3 h-3 text-gray-600 dark:text-gray-300" />}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* Theme Switcher Button */}
           <div className="relative">
             <button
-              onClick={() => setShowThemeMenu(!showThemeMenu)}
+              onClick={() => {
+                setShowThemeMenu(!showThemeMenu)
+                setShowPaletteMenu(false)
+              }}
               title={`当前主题: ${theme === 'dark' ? '深色模式' : theme === 'light' ? '明亮模式' : '跟随系统'}`}
               className="flex items-center justify-center w-8 h-8 rounded-lg bg-gray-200/70 hover:bg-gray-300/70 dark:bg-[#27272a] dark:hover:bg-[#323238] text-gray-700 dark:text-gray-200 text-xs font-medium transition-colors border border-gray-300 dark:border-[#3a3a40]"
             >
@@ -170,15 +237,16 @@ export const Header: React.FC<HeaderProps> = ({
             onClick={onOpenFile}
             className="flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg bg-gray-200/70 hover:bg-gray-300/70 dark:bg-[#27272a] dark:hover:bg-[#323238] text-gray-800 dark:text-gray-200 text-xs font-medium transition-colors border border-gray-300 dark:border-[#3a3a40]"
           >
-            <FolderOpen className="w-3.5 h-3.5 text-sky-500 dark:text-sky-400" />
+            <FolderOpen className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
             <span>打开文件</span>
           </button>
 
           <button
             onClick={onOpenSampleModal}
-            className="flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg bg-blue-500/10 hover:bg-blue-500/20 text-blue-600 dark:text-blue-300 text-xs font-medium transition-all border border-blue-500/30"
+            className="flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all border border-accent bg-accent-subtle"
+            style={{ color: 'var(--accent-primary)' }}
           >
-            <Sparkles className="w-3.5 h-3.5 text-blue-500 dark:text-blue-400" />
+            <Sparkles className="w-3.5 h-3.5" />
             <span>测试数据 (大文件)</span>
           </button>
 
@@ -199,9 +267,13 @@ export const Header: React.FC<HeaderProps> = ({
         <div className="flex items-center space-x-1 p-0.5 bg-gray-200/80 dark:bg-[#202024] rounded-lg border border-gray-300 dark:border-[#2d2d32]">
           <button
             onClick={() => onChangeViewMode('tree')}
+            style={{
+              backgroundColor: activeTab?.viewMode === 'tree' ? 'var(--accent-primary)' : undefined,
+              color: activeTab?.viewMode === 'tree' ? '#ffffff' : undefined,
+            }}
             className={`flex items-center space-x-1.5 px-3 py-1 rounded-md text-xs font-medium transition-colors ${
               activeTab?.viewMode === 'tree'
-                ? 'bg-blue-600 text-white shadow-sm'
+                ? 'shadow-sm'
                 : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200 hover:bg-black/5 dark:hover:bg-white/5'
             }`}
           >
@@ -211,9 +283,13 @@ export const Header: React.FC<HeaderProps> = ({
 
           <button
             onClick={() => onChangeViewMode('table')}
+            style={{
+              backgroundColor: activeTab?.viewMode === 'table' ? 'var(--accent-primary)' : undefined,
+              color: activeTab?.viewMode === 'table' ? '#ffffff' : undefined,
+            }}
             className={`flex items-center space-x-1.5 px-3 py-1 rounded-md text-xs font-medium transition-colors ${
               activeTab?.viewMode === 'table'
-                ? 'bg-blue-600 text-white shadow-sm'
+                ? 'shadow-sm'
                 : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200 hover:bg-black/5 dark:hover:bg-white/5'
             }`}
           >
@@ -223,9 +299,13 @@ export const Header: React.FC<HeaderProps> = ({
 
           <button
             onClick={() => onChangeViewMode('editor')}
+            style={{
+              backgroundColor: activeTab?.viewMode === 'editor' ? 'var(--accent-primary)' : undefined,
+              color: activeTab?.viewMode === 'editor' ? '#ffffff' : undefined,
+            }}
             className={`flex items-center space-x-1.5 px-3 py-1 rounded-md text-xs font-medium transition-colors ${
               activeTab?.viewMode === 'editor'
-                ? 'bg-blue-600 text-white shadow-sm'
+                ? 'shadow-sm'
                 : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200 hover:bg-black/5 dark:hover:bg-white/5'
             }`}
           >
@@ -235,9 +315,13 @@ export const Header: React.FC<HeaderProps> = ({
 
           <button
             onClick={() => onChangeViewMode('stats')}
+            style={{
+              backgroundColor: activeTab?.viewMode === 'stats' ? 'var(--accent-primary)' : undefined,
+              color: activeTab?.viewMode === 'stats' ? '#ffffff' : undefined,
+            }}
             className={`flex items-center space-x-1.5 px-3 py-1 rounded-md text-xs font-medium transition-colors ${
               activeTab?.viewMode === 'stats'
-                ? 'bg-blue-600 text-white shadow-sm'
+                ? 'shadow-sm'
                 : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200 hover:bg-black/5 dark:hover:bg-white/5'
             }`}
           >
@@ -247,9 +331,13 @@ export const Header: React.FC<HeaderProps> = ({
 
           <button
             onClick={() => onChangeViewMode('diff')}
+            style={{
+              backgroundColor: activeTab?.viewMode === 'diff' ? 'var(--accent-primary)' : undefined,
+              color: activeTab?.viewMode === 'diff' ? '#ffffff' : undefined,
+            }}
             className={`flex items-center space-x-1.5 px-3 py-1 rounded-md text-xs font-medium transition-colors ${
               activeTab?.viewMode === 'diff'
-                ? 'bg-blue-600 text-white shadow-sm'
+                ? 'shadow-sm'
                 : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200 hover:bg-black/5 dark:hover:bg-white/5'
             }`}
           >

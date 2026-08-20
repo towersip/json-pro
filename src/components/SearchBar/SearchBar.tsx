@@ -68,9 +68,14 @@ export const SearchBar: React.FC<SearchBarProps> = ({
         {/* Mode Toggle (Search vs JSONPath) */}
         <button
           onClick={() => setIsJsonPathMode(!isJsonPathMode)}
+          style={{
+            backgroundColor: isJsonPathMode ? 'var(--accent-subtle)' : undefined,
+            color: isJsonPathMode ? 'var(--accent-primary)' : undefined,
+            borderColor: isJsonPathMode ? 'var(--accent-border)' : undefined,
+          }}
           className={`flex items-center space-x-1 px-2.5 py-1 rounded-md text-xs font-medium border transition-colors ${
             isJsonPathMode
-              ? 'bg-blue-600/15 text-blue-600 dark:text-blue-300 border-blue-500/40 font-semibold'
+              ? 'font-semibold'
               : 'bg-white dark:bg-[#28282c] text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200 border-gray-300 dark:border-[#383840]'
           }`}
           title="切换 JSONPath 查询模式"
@@ -92,7 +97,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
                 }
               }}
               placeholder="输入 JSONPath 表达式 (例: $.products[*].name 或 $..id)"
-              className="w-full h-8 pl-3 pr-24 text-xs font-mono bg-white dark:bg-[#18181b] text-gray-900 dark:text-gray-200 rounded-lg border border-gray-300 dark:border-[#383840] focus:outline-none focus:border-blue-500 transition-colors shadow-sm"
+              className="w-full h-8 pl-3 pr-24 text-xs font-mono bg-white dark:bg-[#18181b] text-gray-900 dark:text-gray-200 rounded-lg border border-gray-300 dark:border-[#383840] focus:outline-none focus:border-accent transition-colors shadow-sm"
             />
             
             <div className="absolute right-1.5 flex items-center space-x-1">
@@ -127,7 +132,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
                           onExecuteJsonPath(p.path)
                           setShowPresets(false)
                         }}
-                        className="w-full text-left px-3 py-1.5 text-xs text-gray-700 dark:text-gray-300 hover:bg-blue-500/10 hover:text-blue-600 dark:hover:text-blue-200 flex flex-col"
+                        className="w-full text-left px-3 py-1.5 text-xs text-gray-700 dark:text-gray-300 hover:bg-accent-subtle hover:text-accent flex flex-col"
                       >
                         <span className="font-medium">{p.label}</span>
                         <span className="text-[11px] font-mono text-gray-400 dark:text-gray-500">{p.path}</span>
@@ -140,7 +145,8 @@ export const SearchBar: React.FC<SearchBarProps> = ({
               <button
                 onClick={() => onExecuteJsonPath(jsonPathQuery)}
                 disabled={isJsonPathLoading}
-                className="px-2 py-0.5 bg-blue-600 hover:bg-blue-500 text-white rounded text-[11px] font-medium transition-colors shadow-sm"
+                style={{ backgroundColor: 'var(--accent-primary)' }}
+                className="px-2 py-0.5 text-white rounded text-[11px] font-medium transition-opacity hover:opacity-90 shadow-sm"
               >
                 {isJsonPathLoading ? '执行中...' : '运行'}
               </button>
@@ -155,7 +161,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder="全局搜索 Key 或 Value (支持正则)..."
-              className="w-full h-8 pl-8 pr-28 text-xs bg-white dark:bg-[#18181b] text-gray-900 dark:text-gray-200 rounded-lg border border-gray-300 dark:border-[#383840] focus:outline-none focus:border-blue-500 transition-colors shadow-sm"
+              className="w-full h-8 pl-8 pr-28 text-xs bg-white dark:bg-[#18181b] text-gray-900 dark:text-gray-200 rounded-lg border border-gray-300 dark:border-[#383840] focus:outline-none focus:border-accent transition-colors shadow-sm"
             />
 
             <div className="absolute right-1.5 flex items-center space-x-1">
@@ -195,8 +201,12 @@ export const SearchBar: React.FC<SearchBarProps> = ({
           <div className="flex items-center space-x-0.5 bg-white dark:bg-[#18181b] p-0.5 rounded-md border border-gray-300 dark:border-[#383840]">
             <button
               onClick={() => onOptionsChange({ ...searchOptions, caseSensitive: !searchOptions.caseSensitive })}
+              style={{
+                backgroundColor: searchOptions.caseSensitive ? 'var(--accent-primary)' : undefined,
+                color: searchOptions.caseSensitive ? '#ffffff' : undefined,
+              }}
               className={`px-1.5 py-0.5 text-[11px] font-mono rounded ${
-                searchOptions.caseSensitive ? 'bg-blue-600 text-white font-bold' : 'text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200'
+                searchOptions.caseSensitive ? 'font-bold' : 'text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200'
               }`}
               title="区分大小写 (Aa)"
             >
@@ -204,8 +214,12 @@ export const SearchBar: React.FC<SearchBarProps> = ({
             </button>
             <button
               onClick={() => onOptionsChange({ ...searchOptions, isRegex: !searchOptions.isRegex })}
+              style={{
+                backgroundColor: searchOptions.isRegex ? 'var(--accent-primary)' : undefined,
+                color: searchOptions.isRegex ? '#ffffff' : undefined,
+              }}
               className={`px-1.5 py-0.5 text-[11px] font-mono rounded ${
-                searchOptions.isRegex ? 'bg-blue-600 text-white font-bold' : 'text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200'
+                searchOptions.isRegex ? 'font-bold' : 'text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200'
               }`}
               title="正则表达式 (.*)"
             >
@@ -213,8 +227,12 @@ export const SearchBar: React.FC<SearchBarProps> = ({
             </button>
             <button
               onClick={() => onOptionsChange({ ...searchOptions, searchKeys: !searchOptions.searchKeys })}
+              style={{
+                backgroundColor: searchOptions.searchKeys ? 'var(--accent-primary)' : undefined,
+                color: searchOptions.searchKeys ? '#ffffff' : undefined,
+              }}
               className={`px-1.5 py-0.5 text-[10px] rounded ${
-                searchOptions.searchKeys ? 'bg-indigo-600 text-white' : 'text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200'
+                searchOptions.searchKeys ? 'font-medium' : 'text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200'
               }`}
               title="仅匹配键名 (Keys)"
             >
@@ -222,8 +240,12 @@ export const SearchBar: React.FC<SearchBarProps> = ({
             </button>
             <button
               onClick={() => onOptionsChange({ ...searchOptions, searchValues: !searchOptions.searchValues })}
+              style={{
+                backgroundColor: searchOptions.searchValues ? 'var(--accent-primary)' : undefined,
+                color: searchOptions.searchValues ? '#ffffff' : undefined,
+              }}
               className={`px-1.5 py-0.5 text-[10px] rounded ${
-                searchOptions.searchValues ? 'bg-emerald-600 text-white' : 'text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200'
+                searchOptions.searchValues ? 'font-medium' : 'text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200'
               }`}
               title="仅匹配数值 (Values)"
             >
@@ -262,7 +284,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
           className="flex items-center space-x-1 px-2 py-1 rounded bg-white dark:bg-[#28282c] hover:bg-gray-100 dark:hover:bg-[#323238] text-gray-700 dark:text-gray-300 text-[11px] border border-gray-300 dark:border-[#383840] shadow-xs"
           title="全部展开"
         >
-          <FolderPlus className="w-3 h-3 text-blue-500" />
+          <FolderPlus className="w-3 h-3" style={{ color: 'var(--accent-primary)' }} />
           <span>全展开</span>
         </button>
         <button
