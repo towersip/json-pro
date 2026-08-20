@@ -39,6 +39,7 @@ interface HeaderProps {
   onSetTheme: (theme: ThemeMode) => void
   onSetAccent: (accent: AccentColor) => void
   onToggleSplitView?: () => void
+  onOpenAbout?: () => void
 }
 
 export const HeaderComponent: React.FC<HeaderProps> = ({
@@ -58,6 +59,7 @@ export const HeaderComponent: React.FC<HeaderProps> = ({
   onSetTheme,
   onSetAccent,
   onToggleSplitView,
+  onOpenAbout,
 }) => {
   const [showThemeMenu, setShowThemeMenu] = useState(false)
   const [showPaletteMenu, setShowPaletteMenu] = useState(false)
@@ -288,6 +290,16 @@ export const HeaderComponent: React.FC<HeaderProps> = ({
             <Download className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
             <span>导出</span>
           </button>
+
+          {onOpenAbout && (
+            <button
+              onClick={onOpenAbout}
+              className="flex items-center justify-center w-8 h-8 rounded-lg bg-gray-200/70 hover:bg-gray-300/70 dark:bg-[#27272a] dark:hover:bg-[#323238] text-gray-700 dark:text-gray-200 transition-colors border border-gray-300 dark:border-[#3a3a40] shadow-xs"
+              title="关于 MacJSON Pro (About)"
+            >
+              <img src="/logo.svg" alt="MacJSON Pro" className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </div>
 

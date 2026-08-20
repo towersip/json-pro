@@ -9,6 +9,7 @@ export interface ElectronAPI {
   getFileStats: (filePath: string) => Promise<{ size: number; mtime: number } | null>
   showItemInFolder: (filePath: string) => Promise<void>
   onFileDrop: (callback: (filePath: string) => void) => () => void
+  onMenuAction: (channel: string, callback: (...args: any[]) => void) => () => void
   minimizeWindow: () => Promise<void>
   maximizeWindow: () => Promise<void>
   closeWindow: () => Promise<void>
@@ -28,6 +29,13 @@ const api: ElectronAPI = {
     ipcRenderer.on('app:open-file', handler)
     return () => {
       ipcRenderer.removeListener('app:open-file', handler)
+    }
+  },
+  onMenuAction: (channel, callback) => {
+    const handler = (_event: any, ...args: any[]) => callback(...args)
+    ipcRenderer.on(channel, handler)
+    return () => {
+      ipcRenderer.removeListener(channel, handler)
     }
   },
   minimizeWindow: () => ipcRenderer.invoke('window:minimize'),

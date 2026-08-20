@@ -2,8 +2,10 @@ import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { Header } from './components/Header/Header'
 import { JsonPane } from './components/Pane/JsonPane'
 import { SplitDivider } from './components/SplitView/SplitDivider'
+import { StatusBar } from './components/Footer/StatusBar'
 import { GenerateSampleModal } from './components/Modals/GenerateSampleModal'
 import { ExportModal } from './components/Modals/ExportModal'
+import { AboutModal } from './components/Modals/AboutModal'
 import { TabItem, ViewMode, SearchOptions, VirtualTreeNode } from './types'
 import { openFile } from './services/fileService'
 import { generateSampleJson } from './services/sampleDataService'
@@ -19,6 +21,7 @@ export function App() {
   // Modals
   const [isSampleModalOpen, setIsSampleModalOpen] = useState(false)
   const [isExportModalOpen, setIsExportModalOpen] = useState(false)
+  const [isAboutModalOpen, setIsAboutModalOpen] = useState(false)
 
   // Split View State
   const [isSplitView, setIsSplitView] = useState<boolean>(false)
@@ -369,138 +372,6 @@ export function App() {
     }
   }, [isSplitView, parseTabContent])
 
-  // Handle Drag & Drop
-  useEffect(() => {
-    const handleDragOver = (e: DragEvent) => {
-      e.preventDefault()
-      e.stopPropagation()
-    }
-
-    const handleDrop = async (e: DragEvent) => {
-      e.preventDefault()
-      e.stopPropagation()
-
-      if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
-        const file = e.dataTransfer.files[0]
-        const isJsonL = file.name.endsWith('.jsonl') || file.name.endsWith('.ndjson')
-        const reader = new FileReader()
-        reader.onload = (event) => {
-          const content = event.target?.result as string
-          const newTabId = `tab-${Date.now()}`
-          const newTab: TabItem = {
-            id: newTabId,
-            title: file.name,
-            fileSize: file.size,
-            rawText: content,
-            flatNodes: [],
-            candidateArrays: [],
-            tableRows: [],
-            tableColumns: [],
-            isJsonL,
-            viewMode: 'tree',
-            searchQuery: '',
-            searchOptions: {
-              caseSensitive: false,
-              isRegex: false,
-              searchKeys: true,
-              searchValues: true,
-            },
-            jsonPathQuery: '',
-            isFiltered: false,
-            stats: {
-              fileSize: file.size,
-              totalNodes: 0,
-              totalKeys: 0,
-              maxDepth: 0,
-              arrayCount: 0,
-              objectCount: 0,
-              stringCount: 0,
-              numberCount: 0,
-              booleanCount: 0,
-              nullCount: 0,
-              typeDistribution: {},
-              topLevelKeys: [],
-              parseTimeMs: 0,
-            },
-            isLoading: true,
-            parseProgress: 15,
-          }
-          setTabs((prev) => [...prev, newTab])
-          setActiveTabId(newTabId)
-          if (isSplitView) {
-            setRightTabId(newTabId)
-          }
-          parseTabContent(newTabId, content, isJsonL, file.size)
-        }
-        reader.readAsText(file)
-      }
-    }
-
-    window.addEventListener('dragover', handleDragOver)
-    window.addEventListener('drop', handleDrop)
-
-    // Electron drop listener
-    const cleanupElectron = window.electronAPI?.onFileDrop(async (filePath) => {
-      const fileName = filePath.split('/').pop() || 'file.json'
-      const isJsonL = fileName.endsWith('.jsonl') || fileName.endsWith('.ndjson')
-      const fileRes = await window.electronAPI?.readFile(filePath)
-      if (fileRes?.success && fileRes.content !== undefined) {
-        const newTabId = `tab-${Date.now()}`
-        const newTab: TabItem = {
-          id: newTabId,
-          title: fileName,
-          filePath,
-          fileSize: fileRes.size || fileRes.content.length,
-          rawText: fileRes.content,
-          flatNodes: [],
-          candidateArrays: [],
-          tableRows: [],
-          tableColumns: [],
-          isJsonL,
-          viewMode: 'tree',
-          searchQuery: '',
-          searchOptions: {
-            caseSensitive: false,
-            isRegex: false,
-            searchKeys: true,
-            searchValues: true,
-          },
-          jsonPathQuery: '',
-          isFiltered: false,
-          stats: {
-            fileSize: fileRes.size || fileRes.content.length,
-            totalNodes: 0,
-            totalKeys: 0,
-            maxDepth: 0,
-            arrayCount: 0,
-            objectCount: 0,
-            stringCount: 0,
-            numberCount: 0,
-            booleanCount: 0,
-            nullCount: 0,
-            typeDistribution: {},
-            topLevelKeys: [],
-            parseTimeMs: 0,
-          },
-          isLoading: true,
-          parseProgress: 15,
-        }
-        setTabs((prev) => [...prev, newTab])
-        setActiveTabId(newTabId)
-        if (isSplitView) {
-          setRightTabId(newTabId)
-        }
-        parseTabContent(newTabId, fileRes.content, isJsonL, fileRes.size)
-      }
-    })
-
-    return () => {
-      window.removeEventListener('dragover', handleDragOver)
-      window.removeEventListener('drop', handleDrop)
-      cleanupElectron?.()
-    }
-  }, [parseTabContent, isSplitView])
-
   // Tab management
   const handleNewTab = useCallback(() => {
     const newTabId = `tab-${Date.now()}`
@@ -689,6 +560,163 @@ export function App() {
     handleExecuteJsonPathForTab(targetTabId, '')
   }, [handleExecuteJsonPathForTab])
 
+  // Handle Drag & Drop
+  useEffect(() => {
+    const handleDragOver = (e: DragEvent) => {
+      e.preventDefault()
+      e.stopPropagation()
+    }
+
+    const handleDrop = async (e: DragEvent) => {
+      e.preventDefault()
+      e.stopPropagation()
+
+      if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
+        const file = e.dataTransfer.files[0]
+        const isJsonL = file.name.endsWith('.jsonl') || file.name.endsWith('.ndjson')
+        const reader = new FileReader()
+        reader.onload = (event) => {
+          const content = event.target?.result as string
+          const newTabId = `tab-${Date.now()}`
+          const newTab: TabItem = {
+            id: newTabId,
+            title: file.name,
+            fileSize: file.size,
+            rawText: content,
+            flatNodes: [],
+            candidateArrays: [],
+            tableRows: [],
+            tableColumns: [],
+            isJsonL,
+            viewMode: 'tree',
+            searchQuery: '',
+            searchOptions: {
+              caseSensitive: false,
+              isRegex: false,
+              searchKeys: true,
+              searchValues: true,
+            },
+            jsonPathQuery: '',
+            isFiltered: false,
+            stats: {
+              fileSize: file.size,
+              totalNodes: 0,
+              totalKeys: 0,
+              maxDepth: 0,
+              arrayCount: 0,
+              objectCount: 0,
+              stringCount: 0,
+              numberCount: 0,
+              booleanCount: 0,
+              nullCount: 0,
+              typeDistribution: {},
+              topLevelKeys: [],
+              parseTimeMs: 0,
+            },
+            isLoading: true,
+            parseProgress: 15,
+          }
+          setTabs((prev) => [...prev, newTab])
+          setActiveTabId(newTabId)
+          if (isSplitView) {
+            setRightTabId(newTabId)
+          }
+          parseTabContent(newTabId, content, isJsonL, file.size)
+        }
+        reader.readAsText(file)
+      }
+    }
+
+    window.addEventListener('dragover', handleDragOver)
+    window.addEventListener('drop', handleDrop)
+
+    // Electron drop listener & Menu action listeners
+    const cleanupDrop = window.electronAPI?.onFileDrop(async (filePath) => {
+      const fileName = filePath.split('/').pop() || 'file.json'
+      const isJsonL = fileName.endsWith('.jsonl') || fileName.endsWith('.ndjson')
+      const fileRes = await window.electronAPI?.readFile(filePath)
+      if (fileRes?.success && fileRes.content !== undefined) {
+        const newTabId = `tab-${Date.now()}`
+        const newTab: TabItem = {
+          id: newTabId,
+          title: fileName,
+          filePath,
+          fileSize: fileRes.size || fileRes.content.length,
+          rawText: fileRes.content,
+          flatNodes: [],
+          candidateArrays: [],
+          tableRows: [],
+          tableColumns: [],
+          isJsonL,
+          viewMode: 'tree',
+          searchQuery: '',
+          searchOptions: {
+            caseSensitive: false,
+            isRegex: false,
+            searchKeys: true,
+            searchValues: true,
+          },
+          jsonPathQuery: '',
+          isFiltered: false,
+          stats: {
+            fileSize: fileRes.size || fileRes.content.length,
+            totalNodes: 0,
+            totalKeys: 0,
+            maxDepth: 0,
+            arrayCount: 0,
+            objectCount: 0,
+            stringCount: 0,
+            numberCount: 0,
+            booleanCount: 0,
+            nullCount: 0,
+            typeDistribution: {},
+            topLevelKeys: [],
+            parseTimeMs: 0,
+          },
+          isLoading: true,
+          parseProgress: 15,
+        }
+        setTabs((prev) => [...prev, newTab])
+        setActiveTabId(newTabId)
+        if (isSplitView) {
+          setRightTabId(newTabId)
+        }
+        parseTabContent(newTabId, fileRes.content, isJsonL, fileRes.size)
+      }
+    })
+
+    const cleanupAbout = window.electronAPI?.onMenuAction('app:open-about', () => {
+      setIsAboutModalOpen(true)
+    })
+    const cleanupNewTab = window.electronAPI?.onMenuAction('app:new-tab', () => {
+      handleNewTab()
+    })
+    const cleanupExport = window.electronAPI?.onMenuAction('app:export', () => {
+      setIsExportModalOpen(true)
+    })
+    const cleanupSample = window.electronAPI?.onMenuAction('app:sample-data', () => {
+      setIsSampleModalOpen(true)
+    })
+    const cleanupSwitchView = window.electronAPI?.onMenuAction('app:switch-view', (mode: ViewMode) => {
+      handleChangeViewModeForTab(activeTabId, mode)
+    })
+    const cleanupToggleSplit = window.electronAPI?.onMenuAction('app:toggle-split', () => {
+      handleToggleSplitView()
+    })
+
+    return () => {
+      window.removeEventListener('dragover', handleDragOver)
+      window.removeEventListener('drop', handleDrop)
+      cleanupDrop?.()
+      cleanupAbout?.()
+      cleanupNewTab?.()
+      cleanupExport?.()
+      cleanupSample?.()
+      cleanupSwitchView?.()
+      cleanupToggleSplit?.()
+    }
+  }, [parseTabContent, isSplitView, handleNewTab, handleChangeViewModeForTab, handleToggleSplitView, activeTabId])
+
   // Keyboard Shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -696,6 +724,12 @@ export function App() {
       if (isCmdOrCtrl && e.key.toLowerCase() === 'o') {
         e.preventDefault()
         handleOpenFile()
+      } else if (isCmdOrCtrl && e.key.toLowerCase() === 't') {
+        e.preventDefault()
+        handleNewTab()
+      } else if (isCmdOrCtrl && e.key.toLowerCase() === 'e') {
+        e.preventDefault()
+        setIsExportModalOpen(true)
       } else if (isCmdOrCtrl && e.key.toLowerCase() === 'w') {
         e.preventDefault()
         if (activeTab) handleCloseTab(activeTab.id)
@@ -722,7 +756,7 @@ export function App() {
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [activeTab, handleCloseTab, handleOpenFile, handleToggleSplitView, handleChangeViewModeForTab, activeTabId])
+  }, [activeTab, handleCloseTab, handleOpenFile, handleNewTab, handleToggleSplitView, handleChangeViewModeForTab, activeTabId])
 
   return (
     <div className="flex flex-col h-screen w-screen bg-white dark:bg-[#18181b] text-gray-900 dark:text-gray-200 overflow-hidden font-sans transition-colors">
@@ -739,6 +773,7 @@ export function App() {
         onOpenFile={handleOpenFile}
         onOpenSampleModal={() => setIsSampleModalOpen(true)}
         onOpenExportModal={() => setIsExportModalOpen(true)}
+        onOpenAbout={() => setIsAboutModalOpen(true)}
         onChangeViewMode={(mode) => handleChangeViewModeForTab(activeTabId, mode)}
         onToggleTheme={toggleTheme}
         onSetTheme={setTheme}
@@ -847,7 +882,18 @@ export function App() {
         )}
       </main>
 
+      {/* Official Bottom Status Bar */}
+      <StatusBar
+        activeTab={activeTab}
+        onOpenAbout={() => setIsAboutModalOpen(true)}
+      />
+
       {/* Modals */}
+      <AboutModal
+        isOpen={isAboutModalOpen}
+        onClose={() => setIsAboutModalOpen(false)}
+      />
+
       <GenerateSampleModal
         isOpen={isSampleModalOpen}
         onClose={() => setIsSampleModalOpen(false)}

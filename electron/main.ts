@@ -37,22 +37,30 @@ function createWindow() {
   if (process.platform === 'darwin') {
     const template: Electron.MenuItemConstructorOptions[] = [
       {
-        label: app.name,
+        label: 'MacJSON Pro',
         submenu: [
-          { role: 'about' },
+          {
+            label: '关于 MacJSON Pro',
+            click: () => win?.webContents.send('app:open-about')
+          },
           { type: 'separator' },
-          { role: 'services' },
+          { role: 'services', label: '服务' },
           { type: 'separator' },
-          { role: 'hide' },
-          { role: 'hideOthers' },
-          { role: 'unhide' },
+          { role: 'hide', label: '隐藏 MacJSON Pro' },
+          { role: 'hideOthers', label: '隐藏其他' },
+          { role: 'unhide', label: '显示全部' },
           { type: 'separator' },
-          { role: 'quit' }
+          { role: 'quit', label: '退出 MacJSON Pro' }
         ]
       },
       {
         label: '文件',
         submenu: [
+          {
+            label: '新建标签页',
+            accelerator: 'CmdOrCtrl+T',
+            click: () => win?.webContents.send('app:new-tab')
+          },
           {
             label: '打开文件...',
             accelerator: 'CmdOrCtrl+O',
@@ -62,6 +70,16 @@ function createWindow() {
                 win.webContents.send('app:open-file', res.filePaths[0])
               }
             }
+          },
+          {
+            label: '导出数据...',
+            accelerator: 'CmdOrCtrl+E',
+            click: () => win?.webContents.send('app:export')
+          },
+          { type: 'separator' },
+          {
+            label: '载入测试大文件样本...',
+            click: () => win?.webContents.send('app:sample-data')
           },
           { type: 'separator' },
           { role: 'close', label: '关闭窗口' }
@@ -82,9 +100,40 @@ function createWindow() {
       {
         label: '视图',
         submenu: [
+          {
+            label: '树形视图 (Tree)',
+            accelerator: 'CmdOrCtrl+1',
+            click: () => win?.webContents.send('app:switch-view', 'tree')
+          },
+          {
+            label: '表格视图 (Table)',
+            accelerator: 'CmdOrCtrl+2',
+            click: () => win?.webContents.send('app:switch-view', 'table')
+          },
+          {
+            label: '源码视图 (Raw)',
+            accelerator: 'CmdOrCtrl+3',
+            click: () => win?.webContents.send('app:switch-view', 'editor')
+          },
+          {
+            label: '指标分析 (Stats)',
+            accelerator: 'CmdOrCtrl+4',
+            click: () => win?.webContents.send('app:switch-view', 'stats')
+          },
+          {
+            label: '差异比对 (Diff)',
+            accelerator: 'CmdOrCtrl+5',
+            click: () => win?.webContents.send('app:switch-view', 'diff')
+          },
+          { type: 'separator' },
+          {
+            label: '开启/退出双屏分屏',
+            accelerator: 'CmdOrCtrl+\\',
+            click: () => win?.webContents.send('app:toggle-split')
+          },
+          { type: 'separator' },
           { role: 'reload', label: '刷新' },
-          { role: 'forceReload', label: '强制刷新' },
-          { role: 'toggleDevTools', label: '切换开发者工具' },
+          { role: 'toggleDevTools', label: '开发者工具' },
           { type: 'separator' },
           { role: 'resetZoom', label: '实际大小' },
           { role: 'zoomIn', label: '放大' },

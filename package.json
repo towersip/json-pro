@@ -2,15 +2,25 @@
   "name": "mac-json-pro",
   "version": "1.0.0",
   "type": "module",
-  "description": "High-Performance macOS Large JSON Viewer and Analyzer",
+  "description": "High-Performance macOS Large JSON Viewer, Formatter and Structural Analyzer",
   "main": "dist-electron/main.js",
-  "author": "Antigravity",
+  "author": {
+    "name": "Linian",
+    "email": "linian@example.com"
+  },
+  "homepage": "https://github.com/linian/mac-json-pro",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/linian/mac-json-pro.git"
+  },
   "license": "MIT",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "app:build": "npm run build && electron-builder --mac"
+    "app:build": "npm run build && electron-builder --mac",
+    "app:dmg": "npm run build && electron-builder --mac dmg",
+    "app:zip": "npm run build && electron-builder --mac zip"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",

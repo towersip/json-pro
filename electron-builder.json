@@ -1,15 +1,19 @@
 {
   "appId": "com.antigravity.macjsonpro",
   "productName": "MacJSON Pro",
+  "copyright": "Copyright © 2026 Antigravity. All rights reserved.",
   "directories": {
-    "output": "release"
+    "output": "release",
+    "buildResources": "public"
   },
   "files": [
     "dist/**/*",
     "dist-electron/**/*"
   ],
   "mac": {
+    "icon": "public/app-icon.png",
     "category": "public.app-category.developer-tools",
+    "minimumSystemVersion": "12.0.0",
     "target": [
       {
         "target": "dmg",
@@ -21,12 +25,47 @@
       }
     ],
     "hardenedRuntime": false,
-    "gatekeeperAssess": false
+    "gatekeeperAssess": false,
+    "fileAssociations": [
+      {
+        "ext": "json",
+        "name": "JSON Document",
+        "role": "Viewer"
+      },
+      {
+        "ext": "jsonl",
+        "name": "JSON Lines Document",
+        "role": "Viewer"
+      },
+      {
+        "ext": "ndjson",
+        "name": "Newline Delimited JSON",
+        "role": "Viewer"
+      },
+      {
+        "ext": "geojson",
+        "name": "GeoJSON Document",
+        "role": "Viewer"
+      }
+    ]
   },
   "dmg": {
+    "title": "MacJSON Pro 安装向导",
     "window": {
       "width": 540,
       "height": 380
-    }
+    },
+    "contents": [
+      {
+        "x": 130,
+        "y": 190
+      },
+      {
+        "x": 410,
+        "y": 190,
+        "type": "link",
+        "path": "/Applications"
+      }
+    ]
   }
 }
