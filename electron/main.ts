@@ -152,7 +152,7 @@ function createApplicationMenu() {
       },
       {
         label: '访问 GitHub 开源主页',
-        click: () => shell.openExternal('https://github.com/linian/json-pro')
+        click: () => shell.openExternal('https://github.com/945967063/json-pro')
       }
     ]
   }
