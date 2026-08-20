@@ -287,7 +287,7 @@ export const HeaderComponent: React.FC<HeaderProps> = ({
 
           <button
             onClick={onOpenExportModal}
-            disabled={!activeTab || activeTab.flatNodes.length === 0}
+            disabled={!activeTab || (!activeTab.isLargeFile && activeTab.flatNodes.length === 0)}
             className="flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg bg-gray-200/70 hover:bg-gray-300/70 dark:bg-[#27272a] dark:hover:bg-[#323238] disabled:opacity-40 disabled:pointer-events-none text-gray-800 dark:text-gray-200 text-xs font-medium transition-colors border border-gray-300 dark:border-[#3a3a40]"
           >
             <Download className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />

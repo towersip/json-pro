@@ -150,6 +150,7 @@ export const VirtualJsonTreeComponent: React.FC<VirtualJsonTreeProps> = ({
             const isHovered = hoveredPath === node.path
             const isSelected = selectedPath === node.path
             const indentPadding = node.depth * 20 + 8
+            const childCountLabel = node.childCountKnown === false ? '?' : node.childCount
 
             return (
               <div
@@ -231,7 +232,7 @@ export const VirtualJsonTreeComponent: React.FC<VirtualJsonTreeProps> = ({
 
                 {/* Type Badge */}
                 <div className="ml-2 flex-shrink-0">
-                  <TypeBadge type={node.type} count={node.childCount} />
+                  <TypeBadge type={node.type} count={childCountLabel} />
                 </div>
 
                 {/* Value Preview */}
@@ -256,12 +257,12 @@ export const VirtualJsonTreeComponent: React.FC<VirtualJsonTreeProps> = ({
                   )}
                   {node.type === 'object' && !node.isExpanded && (
                     <span className="text-gray-400 dark:text-gray-500 italic">
-                      {`{ ... ${node.childCount} 属性 }`}
+                      {`{ ... ${childCountLabel} 属性 }`}
                     </span>
                   )}
                   {node.type === 'array' && !node.isExpanded && (
                     <span className="text-gray-400 dark:text-gray-500 italic">
-                      {`[ ... ${node.childCount} 项 ]`}
+                      {`[ ... ${childCountLabel} 项 ]`}
                     </span>
                   )}
                 </div>

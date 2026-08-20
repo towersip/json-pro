@@ -3,6 +3,7 @@ import path from 'path'
 import fs from 'fs'
 import { promises as fsPromises } from 'fs'
 import { fileURLToPath } from 'url'
+import { inspectJsonRange, LargeJsonRangeReader, readJsonRows } from '../src/services/largeJsonScanner'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -358,6 +359,98 @@ ipcMain.handle('file:readChunk', async (_, filePath: string, start: number, leng
   }
 })
 
+async function withRangeReader<T>(
+  filePath: string,
+  callback: (reader: LargeJsonRangeReader) => Promise<T>
+): Promise<T> {
+  const stats = await fsPromises.stat(filePath)
+  let fd: fsPromises.FileHandle | undefined
+  try {
+    fd = await fsPromises.open(filePath, 'r')
+    const reader: LargeJsonRangeReader = {
+      size: stats.size,
+      read: async (start, length) => {
+        const buffer = Buffer.alloc(length)
+        const { bytesRead } = await fd!.read(buffer, 0, length, start)
+        return new Uint8Array(buffer.subarray(0, bytesRead))
+      },
+    }
+    return await callback(reader)
+  } finally {
+    await fd?.close().catch(() => {})
+  }
+}
+
+function validateJsonRangeArgs(
+  filePath: string,
+  start: number,
+  end: number,
+  offset: number,
+  limit: number
+): string | null {
+  if (typeof filePath !== 'string' || filePath.length === 0) return '文件路径无效'
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end <= start) {
+    return 'JSON 范围参数无效'
+  }
+  if (!Number.isSafeInteger(offset) || offset < 0) return 'JSON 分页偏移无效'
+  if (!Number.isSafeInteger(limit) || limit <= 0 || limit > 500) return 'JSON 分页大小无效'
+  return null
+}
+
+ipcMain.handle(
+  'file:inspectJsonNode',
+  async (
+    _,
+    filePath: string,
+    start: number,
+    end: number,
+    offset = 0,
+    limit = 200,
+    isJsonL = false,
+    rootPath = '$',
+    rootKey: string | number = 'root'
+  ) => {
+    const validationError = validateJsonRangeArgs(filePath, start, end, offset, limit)
+    if (validationError) return { success: false, error: validationError }
+    try {
+      const data = await withRangeReader(filePath, (reader) => {
+        if (end > reader.size) throw new Error('JSON 范围超出文件边界')
+        return inspectJsonRange(reader, { start, end, offset, limit, isJsonL, rootPath, rootKey })
+      })
+      return { success: true, data }
+    } catch (err: any) {
+      return { success: false, error: err?.message || '扫描 JSON 结构失败' }
+    }
+  }
+)
+
+ipcMain.handle(
+  'file:readJsonRows',
+  async (
+    _,
+    filePath: string,
+    start: number,
+    end: number,
+    offset = 0,
+    limit = 200,
+    isJsonL = false,
+    rootPath = '$',
+    rootKey: string | number = 'root'
+  ) => {
+    const validationError = validateJsonRangeArgs(filePath, start, end, offset, limit)
+    if (validationError) return { success: false, error: validationError }
+    try {
+      const data = await withRangeReader(filePath, (reader) => {
+        if (end > reader.size) throw new Error('JSON 范围超出文件边界')
+        return readJsonRows(reader, { start, end, offset, limit, isJsonL, rootPath, rootKey })
+      })
+      return { success: true, data }
+    } catch (err: any) {
+      return { success: false, error: err?.message || '读取 JSON 表格数据失败' }
+    }
+  }
+)
+
 ipcMain.handle('file:save', async (_, filePath: string, content: string) => {
   try {
     if (typeof filePath !== 'string' || filePath.length === 0 || typeof content !== 'string') {
@@ -367,6 +460,23 @@ ipcMain.handle('file:save', async (_, filePath: string, content: string) => {
     return { success: true }
   } catch (err: any) {
     return { success: false, error: err?.message || '保存文件失败' }
+  }
+})
+
+ipcMain.handle('file:copy', async (_, sourcePath: string, targetPath: string) => {
+  try {
+    if (
+      typeof sourcePath !== 'string' ||
+      sourcePath.length === 0 ||
+      typeof targetPath !== 'string' ||
+      targetPath.length === 0
+    ) {
+      return { success: false, error: '复制文件参数无效' }
+    }
+    await fsPromises.copyFile(sourcePath, targetPath)
+    return { success: true }
+  } catch (err: any) {
+    return { success: false, error: err?.message || '复制文件失败' }
   }
 })
 

@@ -1,3 +1,6 @@
+import { LargeFileSource } from '../types'
+import { LARGE_FILE_THRESHOLD } from './largeJsonService'
+
 export function formatFileSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
   const k = 1024
@@ -15,7 +18,30 @@ export function isJsonLinesFile(fileName: string): boolean {
   return lowerName.endsWith('.jsonl') || lowerName.endsWith('.ndjson')
 }
 
-export async function openFile(): Promise<{ fileName: string; content: string; filePath?: string; size: number; isJsonL: boolean } | null> {
+export interface OpenFileData {
+  fileName: string
+  content: string
+  filePath?: string
+  size: number
+  isJsonL: boolean
+  isLargeFile: boolean
+  largeSource?: LargeFileSource
+}
+
+export function isLargeFileSize(size: number): boolean {
+  return Number.isFinite(size) && size > LARGE_FILE_THRESHOLD
+}
+
+function createLargeSource(filePath: string | undefined, file: File | undefined, size: number, isJsonL: boolean): LargeFileSource {
+  return {
+    filePath,
+    file,
+    fileSize: size,
+    isJsonL,
+  }
+}
+
+export async function openFile(): Promise<OpenFileData | null> {
   // If running in Electron
   if (typeof window !== 'undefined' && window.electronAPI) {
     const dialogRes = await window.electronAPI.openFileDialog()
@@ -25,6 +51,20 @@ export async function openFile(): Promise<{ fileName: string; content: string; f
     const filePath = dialogRes.filePaths[0]
     const fileName = getFileName(filePath)
     const isJsonL = isJsonLinesFile(fileName)
+
+    const fileStats = await window.electronAPI.getFileStats(filePath)
+    if (!fileStats) throw new Error('无法获取文件信息')
+    if (isLargeFileSize(fileStats.size)) {
+      return {
+        fileName,
+        filePath,
+        content: '',
+        size: fileStats.size,
+        isJsonL,
+        isLargeFile: true,
+        largeSource: createLargeSource(filePath, undefined, fileStats.size, isJsonL),
+      }
+    }
 
     const fileRes = await window.electronAPI.readFile(filePath)
     if (!fileRes.success || fileRes.content === undefined) {
@@ -37,6 +77,7 @@ export async function openFile(): Promise<{ fileName: string; content: string; f
       content: fileRes.content,
       size: fileRes.size || fileRes.content.length,
       isJsonL,
+      isLargeFile: false,
     }
   }
 
@@ -53,6 +94,17 @@ export async function openFile(): Promise<{ fileName: string; content: string; f
         return
       }
       const isJsonL = isJsonLinesFile(file.name)
+      if (isLargeFileSize(file.size)) {
+        resolve({
+          fileName: file.name,
+          content: '',
+          size: file.size,
+          isJsonL,
+          isLargeFile: true,
+          largeSource: createLargeSource(undefined, file, file.size, isJsonL),
+        })
+        return
+      }
       const reader = new FileReader()
       reader.onload = (event) => {
         const content = event.target?.result as string
@@ -61,6 +113,7 @@ export async function openFile(): Promise<{ fileName: string; content: string; f
           content,
           size: file.size,
           isJsonL,
+          isLargeFile: false,
         })
       }
       reader.onerror = () => reject(new Error('文件读取失败'))
@@ -69,6 +122,41 @@ export async function openFile(): Promise<{ fileName: string; content: string; f
     input.oncancel = () => resolve(null)
     input.click()
   })
+}
+
+export async function openFileFromPath(filePath: string): Promise<OpenFileData> {
+  if (typeof window === 'undefined' || !window.electronAPI) {
+    throw new Error('当前环境不支持通过路径打开文件')
+  }
+  const fileName = getFileName(filePath)
+  const isJsonL = isJsonLinesFile(fileName)
+  const fileStats = await window.electronAPI.getFileStats(filePath)
+  if (!fileStats) throw new Error('无法获取文件信息')
+
+  if (isLargeFileSize(fileStats.size)) {
+    return {
+      fileName,
+      filePath,
+      content: '',
+      size: fileStats.size,
+      isJsonL,
+      isLargeFile: true,
+      largeSource: createLargeSource(filePath, undefined, fileStats.size, isJsonL),
+    }
+  }
+
+  const fileRes = await window.electronAPI.readFile(filePath)
+  if (!fileRes.success || fileRes.content === undefined) {
+    throw new Error(fileRes.error || '无法读取文件')
+  }
+  return {
+    fileName,
+    filePath,
+    content: fileRes.content,
+    size: fileRes.size || fileRes.content.length,
+    isJsonL,
+    isLargeFile: false,
+  }
 }
 
 export async function saveFile(content: string, defaultName = 'export.json'): Promise<boolean> {

@@ -7,7 +7,8 @@ import { GenerateSampleModal } from './components/Modals/GenerateSampleModal'
 import { ExportModal } from './components/Modals/ExportModal'
 import { AboutModal } from './components/Modals/AboutModal'
 import { TabItem, ViewMode, SearchOptions, VirtualTreeNode } from './types'
-import { getFileName, isJsonLinesFile, openFile } from './services/fileService'
+import { getFileName, isJsonLinesFile, isLargeFileSize, openFile, openFileFromPath as readFileFromPath } from './services/fileService'
+import { saveLargeFile } from './services/largeJsonService'
 import { generateSampleJson } from './services/sampleDataService'
 import { useTheme } from './hooks/useTheme'
 
@@ -441,6 +442,8 @@ export function App() {
         tableRows: [],
         tableColumns: [],
         isJsonL: fileData.isJsonL,
+        isLargeFile: fileData.isLargeFile,
+        largeSource: fileData.largeSource,
         viewMode: 'tree',
         searchQuery: '',
         searchOptions: {
@@ -466,8 +469,9 @@ export function App() {
           topLevelKeys: [],
           parseTimeMs: 0,
         },
-        isLoading: true,
-        parseProgress: 15,
+        isLoading: !fileData.isLargeFile,
+        parseProgress: fileData.isLargeFile ? 100 : 15,
+        loadingMessage: fileData.isLargeFile ? '按需模式已就绪' : undefined,
       }
 
       setTabs((prev) =>
@@ -477,7 +481,9 @@ export function App() {
       if (isSplitView) {
         setRightTabId(newTabId)
       }
-      parseTabContent(newTabId, fileData.content, fileData.isJsonL, fileData.size)
+      if (!fileData.isLargeFile) {
+        parseTabContent(newTabId, fileData.content, fileData.isJsonL, fileData.size)
+      }
     } catch (err: any) {
       alert(`无法打开文件: ${err?.message || '未知错误'}`)
     }
@@ -736,70 +742,68 @@ export function App() {
   const openFileFromPath = useCallback(async (filePath: string) => {
     if (!filePath) return
     try {
-      const fileName = getFileName(filePath)
-      const isJsonL = isJsonLinesFile(fileName)
-      const fileRes = await window.electronAPI?.readFile(filePath)
-      if (fileRes?.success && fileRes.content !== undefined) {
-        const existingTab = tabs.find((tab) => tab.filePath === filePath)
-        if (existingTab) {
-          setActiveTabId(existingTab.id)
-          if (isSplitView) setRightTabId(existingTab.id)
-          return
-        }
+      const fileData = await readFileFromPath(filePath)
+      const existingTab = tabs.find((tab) => tab.filePath === filePath)
+      if (existingTab) {
+        setActiveTabId(existingTab.id)
+        if (isSplitView) setRightTabId(existingTab.id)
+        return
+      }
 
-        const newTabId = createTabId()
-        const fileSize = fileRes.size ?? fileRes.content.length
-        const newTab: TabItem = {
-          id: newTabId,
-          title: fileName,
-          filePath,
-          fileSize,
-          rawText: fileRes.content,
-          flatNodes: [],
-          candidateArrays: [],
-          tableRows: [],
-          tableColumns: [],
-          isJsonL,
-          viewMode: 'tree',
-          searchQuery: '',
-          searchOptions: {
-            caseSensitive: false,
-            isRegex: false,
-            searchKeys: true,
-            searchValues: true,
-          },
-          jsonPathQuery: '',
-          isFiltered: false,
-          stats: {
-            fileSize,
-            totalNodes: 0,
-            totalKeys: 0,
-            maxDepth: 0,
-            arrayCount: 0,
-            objectCount: 0,
-            stringCount: 0,
-            numberCount: 0,
-            booleanCount: 0,
-            nullCount: 0,
-            typeDistribution: {},
-            topLevelKeys: [],
-            parseTimeMs: 0,
-          },
-          isLoading: true,
-          parseProgress: 15,
-          loadingMessage: '正在解析...',
-        }
+      const newTabId = createTabId()
+      const newTab: TabItem = {
+        id: newTabId,
+        title: fileData.fileName,
+        filePath: fileData.filePath,
+        fileSize: fileData.size,
+        rawText: fileData.content,
+        flatNodes: [],
+        candidateArrays: [],
+        tableRows: [],
+        tableColumns: [],
+        isJsonL: fileData.isJsonL,
+        isLargeFile: fileData.isLargeFile,
+        largeSource: fileData.largeSource,
+        viewMode: 'tree',
+        searchQuery: '',
+        searchOptions: {
+          caseSensitive: false,
+          isRegex: false,
+          searchKeys: true,
+          searchValues: true,
+        },
+        jsonPathQuery: '',
+        isFiltered: false,
+        stats: {
+          fileSize: fileData.size,
+          totalNodes: 0,
+          totalKeys: 0,
+          maxDepth: 0,
+          arrayCount: 0,
+          objectCount: 0,
+          stringCount: 0,
+          numberCount: 0,
+          booleanCount: 0,
+          nullCount: 0,
+          typeDistribution: {},
+          topLevelKeys: [],
+          parseTimeMs: 0,
+        },
+        isLoading: !fileData.isLargeFile,
+        parseProgress: fileData.isLargeFile ? 100 : 15,
+        loadingMessage: fileData.isLargeFile ? '按需模式已就绪' : '正在解析...',
+      }
 
-        setTabs((prev) => {
-          // If the only tab is welcome.json (or empty), replace it with the opened file!
-          if (prev.length === 0 || (prev.length === 1 && prev[0].title === 'welcome.json')) {
-            return [newTab]
-          }
-          return [...prev, newTab]
-        })
-        setActiveTabId(newTabId)
-        if (isSplitView) setRightTabId(newTabId)
-        parseTabContent(newTabId, fileRes.content, isJsonL, fileSize)
+      setTabs((prev) => {
+        if (prev.length === 0 || (prev.length === 1 && prev[0].title === 'welcome.json')) {
+          return [newTab]
+        }
+        return [...prev, newTab]
+      })
+      setActiveTabId(newTabId)
+      if (isSplitView) setRightTabId(newTabId)
+      if (!fileData.isLargeFile) {
+        parseTabContent(newTabId, fileData.content, fileData.isJsonL, fileData.size)
       }
     } catch (err) {
       console.error('Failed to open file from path:', err)
@@ -900,6 +904,54 @@ export function App() {
       if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
         const file = e.dataTransfer.files[0]
         const isJsonL = isJsonLinesFile(file.name)
+        if (isLargeFileSize(file.size)) {
+          const newTabId = createTabId()
+          const newTab: TabItem = {
+            id: newTabId,
+            title: file.name,
+            fileSize: file.size,
+            rawText: '',
+            flatNodes: [],
+            candidateArrays: [],
+            tableRows: [],
+            tableColumns: [],
+            isJsonL,
+            isLargeFile: true,
+            largeSource: { file, fileSize: file.size, isJsonL },
+            viewMode: 'tree',
+            searchQuery: '',
+            searchOptions: {
+              caseSensitive: false,
+              isRegex: false,
+              searchKeys: true,
+              searchValues: true,
+            },
+            jsonPathQuery: '',
+            isFiltered: false,
+            stats: {
+              fileSize: file.size,
+              totalNodes: 0,
+              totalKeys: 0,
+              maxDepth: 0,
+              arrayCount: 0,
+              objectCount: 0,
+              stringCount: 0,
+              numberCount: 0,
+              booleanCount: 0,
+              nullCount: 0,
+              typeDistribution: {},
+              topLevelKeys: [],
+              parseTimeMs: 0,
+            },
+            isLoading: false,
+            parseProgress: 100,
+            loadingMessage: '按需模式已就绪',
+          }
+          setTabs((prev) => [...prev, newTab])
+          setActiveTabId(newTabId)
+          if (isSplitView) setRightTabId(newTabId)
+          return
+        }
         const reader = new FileReader()
         reader.onload = (event) => {
           const content = event.target?.result as string
@@ -914,6 +966,7 @@ export function App() {
             tableRows: [],
             tableColumns: [],
             isJsonL,
+            isLargeFile: false,
             viewMode: 'tree',
             searchQuery: '',
             searchOptions: {
@@ -1206,8 +1259,14 @@ export function App() {
           parsedData={undefined}
           filteredData={undefined}
           isFiltered={activeTab.isFiltered}
+          isLargeFile={activeTab.isLargeFile}
           defaultFileName={activeTab.title}
           onRequestContent={(format, scope) => requestExportContent(activeTab.id, format, scope)}
+          onExportLargeFile={() =>
+            activeTab.largeSource
+              ? saveLargeFile(activeTab.largeSource, activeTab.title)
+              : Promise.resolve(false)
+          }
         />
       )}
     </div>

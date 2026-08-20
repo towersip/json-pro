@@ -3,7 +3,7 @@ import { JsonValueType } from '../../types'
 
 interface TypeBadgeProps {
   type: JsonValueType
-  count?: number
+  count?: number | string
   className?: string
 }
 

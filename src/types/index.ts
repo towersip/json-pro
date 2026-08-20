@@ -23,6 +23,9 @@ export interface VirtualTreeNode {
   chunkRange?: [number, number]
   isMatched?: boolean
   matchType?: 'key' | 'value' | 'path'
+  /** Byte-backed nodes are resolved on demand instead of holding the value. */
+  range?: [number, number]
+  childCountKnown?: boolean
 }
 
 export type ViewMode = 'tree' | 'table' | 'editor' | 'stats' | 'diff'
@@ -85,6 +88,16 @@ export interface TabItem {
   diffStats?: DiffStats
   diffTruncated?: boolean
   isDiffLoading?: boolean
+  /** Files at or above the large-file threshold stay range-backed. */
+  isLargeFile?: boolean
+  largeSource?: LargeFileSource
+}
+
+export interface LargeFileSource {
+  filePath?: string
+  file?: File
+  fileSize: number
+  isJsonL: boolean
 }
 
 export interface SearchOptions {

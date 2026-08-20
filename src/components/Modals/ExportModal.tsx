@@ -23,8 +23,10 @@ interface ExportModalProps {
   parsedData: any
   filteredData?: any
   isFiltered?: boolean
+  isLargeFile?: boolean
   defaultFileName?: string
   onRequestContent?: (format: ExportFormat, scope: ExportScope) => Promise<string>
+  onExportLargeFile?: () => Promise<boolean>
 }
 
 export const ExportModal: React.FC<ExportModalProps> = ({
@@ -35,8 +37,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   parsedData,
   filteredData,
   isFiltered,
+  isLargeFile = false,
   defaultFileName = 'data.json',
   onRequestContent,
+  onExportLargeFile,
 }) => {
   const [exportFormat, setExportFormat] = useState<ExportFormat>('formatted')
   const [exportScope, setExportScope] = useState<ExportScope>('all')
@@ -94,6 +98,12 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     setIsBusy(true)
     setError(null)
     try {
+      if (isLargeFile) {
+        if (!onExportLargeFile) throw new Error('当前大文件暂不支持导出')
+        const saved = await onExportLargeFile()
+        if (saved) onClose()
+        return
+      }
       const content = await getExportContent()
       const baseName = defaultFileName.replace(/\.[^/.]+$/, '')
       let ext = 'json'
@@ -148,6 +158,16 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         )}
 
         <div className="p-5 space-y-4 text-xs">
+          {isLargeFile ? (
+            <div className="rounded-xl border border-indigo-200 dark:border-indigo-800/50 bg-indigo-50 dark:bg-indigo-950/25 px-4 py-4 space-y-2">
+              <div className="font-semibold text-indigo-800 dark:text-indigo-200">大文件安全导出</div>
+              <p className="text-indigo-700 dark:text-indigo-300 leading-relaxed">
+                当前文件不会被拼接成内存字符串。点击保存后将直接复制原始文件，适合 1GB+ JSON / JSONL。
+              </p>
+              <p className="text-[11px] text-indigo-500 dark:text-indigo-400">格式化、压缩和过滤导出需要完整 AST，已在大文件模式中关闭。</p>
+            </div>
+          ) : (
+          <>
           {/* Scope Selector (if filtered) */}
           {isFiltered && (
             <div>
@@ -215,10 +235,13 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               ))}
             </div>
           </div>
+          </>
+          )}
         </div>
 
         {/* Footer Actions */}
         <div className="flex items-center justify-end space-x-2 px-5 py-3 border-t border-gray-200 dark:border-[#2d2d32] bg-gray-50 dark:bg-[#242428]">
+          {!isLargeFile && (
           <button
             onClick={handleCopy}
             disabled={isBusy}
@@ -236,6 +259,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               </>
             )}
           </button>
+          )}
 
           <button
             onClick={handleDownload}
@@ -243,7 +267,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             className="flex items-center space-x-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium shadow-md transition-colors"
           >
             {isBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
-            <span>{isBusy ? '处理中...' : '保存到文件'}</span>
+            <span>{isBusy ? '处理中...' : isLargeFile ? '复制原始文件' : '保存到文件'}</span>
           </button>
         </div>
       </div>

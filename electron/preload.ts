@@ -14,7 +14,28 @@ export interface ElectronAPI {
   saveFileDialog: (defaultName?: string) => Promise<{ canceled: boolean; filePath?: string }>
   readFile: (filePath: string) => Promise<{ success: boolean; content?: string; error?: string; size?: number }>
   readFileChunk: (filePath: string, start: number, length: number) => Promise<{ success: boolean; data?: string; error?: string }>
+  inspectJsonNode: (
+    filePath: string,
+    start: number,
+    end: number,
+    offset?: number,
+    limit?: number,
+    isJsonL?: boolean,
+    rootPath?: string,
+    rootKey?: string | number
+  ) => Promise<{ success: boolean; data?: any; error?: string }>
+  readJsonRows: (
+    filePath: string,
+    start: number,
+    end: number,
+    offset?: number,
+    limit?: number,
+    isJsonL?: boolean,
+    rootPath?: string,
+    rootKey?: string | number
+  ) => Promise<{ success: boolean; data?: any; error?: string }>
   saveFile: (filePath: string, content: string) => Promise<{ success: boolean; error?: string }>
+  copyFile: (sourcePath: string, targetPath: string) => Promise<{ success: boolean; error?: string }>
   getFileStats: (filePath: string) => Promise<{ size: number; mtime: number } | null>
   showItemInFolder: (filePath: string) => Promise<void>
   onFileDrop: (callback: (filePath: string) => void) => () => void
@@ -36,7 +57,12 @@ const api: ElectronAPI = {
   saveFileDialog: (defaultName) => ipcRenderer.invoke('dialog:saveFile', defaultName),
   readFile: (filePath) => ipcRenderer.invoke('file:read', filePath),
   readFileChunk: (filePath, start, length) => ipcRenderer.invoke('file:readChunk', filePath, start, length),
+  inspectJsonNode: (filePath, start, end, offset, limit, isJsonL, rootPath, rootKey) =>
+    ipcRenderer.invoke('file:inspectJsonNode', filePath, start, end, offset, limit, isJsonL, rootPath, rootKey),
+  readJsonRows: (filePath, start, end, offset, limit, isJsonL, rootPath, rootKey) =>
+    ipcRenderer.invoke('file:readJsonRows', filePath, start, end, offset, limit, isJsonL, rootPath, rootKey),
   saveFile: (filePath, content) => ipcRenderer.invoke('file:save', filePath, content),
+  copyFile: (sourcePath, targetPath) => ipcRenderer.invoke('file:copy', sourcePath, targetPath),
   getFileStats: (filePath) => ipcRenderer.invoke('file:stats', filePath),
   showItemInFolder: (filePath) => ipcRenderer.invoke('shell:showItemInFolder', filePath),
   onFileDrop: (callback) => {

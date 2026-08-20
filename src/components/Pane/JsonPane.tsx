@@ -16,6 +16,7 @@ import { VirtualJsonTree } from '../TreeView/VirtualJsonTree'
 import { JsonTableView } from '../TableView/JsonTableView'
 import { JsonStatsView } from '../StatsView/JsonStatsView'
 import { formatFileSize } from '../../services/fileService'
+import { LargeJsonTree } from '../LargeJsonView/LargeJsonTree'
 
 // Code splitting / Lazy Loading for heavy components
 const MonacoJsonEditor = React.lazy(() =>
@@ -205,7 +206,7 @@ export const JsonPaneComponent: React.FC<JsonPaneProps> = ({
       )}
 
       {/* Search and JSONPath Toolbar (Shown in Tree and Table modes) */}
-      {(tab.viewMode === 'tree' || tab.viewMode === 'table') && (
+      {!tab.isLargeFile && (tab.viewMode === 'tree' || tab.viewMode === 'table') && (
         <SearchBar
           searchQuery={tab.searchQuery}
           searchOptions={tab.searchOptions}
@@ -263,6 +264,15 @@ export const JsonPaneComponent: React.FC<JsonPaneProps> = ({
 
         {/* Views */}
         <div className="flex-1 h-full overflow-hidden">
+          {tab.isLargeFile && tab.largeSource ? (
+            <LargeJsonTree
+              source={tab.largeSource}
+              title={tab.title}
+              fileSize={tab.fileSize}
+              viewMode={tab.viewMode}
+            />
+          ) : (
+            <>
           {tab.viewMode === 'tree' && (
             <VirtualJsonTree
               nodes={tab.flatNodes}
@@ -328,6 +338,8 @@ export const JsonPaneComponent: React.FC<JsonPaneProps> = ({
                 isDiffLoading={tab.isDiffLoading}
               />
             </Suspense>
+          )}
+            </>
           )}
         </div>
       </div>

@@ -12,9 +12,12 @@
 
 ### 1. 🚀 专为大文件设计的极速性能引擎
 - **Web Worker 异步分块解析**：后台线程执行流式解析与 AST 索引构建，主线程始终保持 60fps 丝滑流畅。
+- **1GB+ 磁盘范围模式**：文件大于 250MB 后不再调用 `readFile` / `JSON.parse` 全量载入；Electron 主进程按字节范围扫描，树节点和表格页按需读取。
 - **虚拟化按需渲染 (Virtual Scrolling)**：基于 `@tanstack/react-virtual` 树形/表格虚拟滚动，即便包含数十万级节点也仅渲染可视区域 DOM。
 - **巨型数组智能分页 (Array Chunking)**：超长数组（超过 500 项）自动以 `[0 ... 499]`, `[500 ... 999]` 分块展示，杜绝 DOM 爆炸。
 - **JSON Lines (JSONL) 支持**：完美兼容大数据日志与大模型数据格式。
+
+> 大文件模式优先保证打开、树形展开、表格分页、源码预览和原始文件复制的内存边界；全文 JSONPath、全量 Diff、Monaco 全文编辑以及格式化/压缩导出不会对 1GB+ 文件创建完整 AST。
 
 ### 2. 🌲 五大多维专业视图 & 🪟 左右双栏分屏
 - **Split View (双屏协同模式)**：
@@ -109,6 +112,8 @@ npm run app:build
 │   │   ├── jsonParser.worker.ts   # 后台分块解析与虚拟节点生成 Worker
 │   │   └── jsonPath.worker.ts     # JSONPath 查询计算 Worker
 │   ├── services/            # 文件读写、CSV导出、数据生成、差异计算
+│   │   ├── largeJsonScanner.ts # 跨 Electron / Web 的字节范围 JSON 扫描器
+│   │   └── largeJsonService.ts # 大文件源、分页读取与安全导出
 │   ├── types/               # TypeScript 类型定义
 │   ├── App.tsx              # 应用状态主入口
 │   ├── main.tsx             # React 渲染入口
