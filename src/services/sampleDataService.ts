@@ -10,7 +10,6 @@ export function generateSampleJson(sizeType: 'small' | 'medium' | 'large' | 'mas
         'JSONPath 毫秒级异步查询',
         '多维表格视图与 CSV 导出',
         'Monaco 源码高亮编辑器',
-        'JSON 双向差异比对 (Diff)',
         '结构与数据类型统计分析'
       ],
       systemInfo: {

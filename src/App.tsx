@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { Header } from './components/Header/Header'
 import { JsonPane } from './components/Pane/JsonPane'
-import { SplitDivider } from './components/SplitView/SplitDivider'
 import { StatusBar } from './components/Footer/StatusBar'
 import { GenerateSampleModal } from './components/Modals/GenerateSampleModal'
 import { ExportModal } from './components/Modals/ExportModal'
@@ -46,18 +45,10 @@ export function App() {
   const [isExportModalOpen, setIsExportModalOpen] = useState(false)
   const [isAboutModalOpen, setIsAboutModalOpen] = useState(false)
 
-  // Split View State
-  const [isSplitView, setIsSplitView] = useState<boolean>(false)
-  const [leftTabId, setLeftTabId] = useState<string>('tab-1')
-  const [rightTabId, setRightTabId] = useState<string>('tab-2')
-  const [splitRatio, setSplitRatio] = useState<number>(0.5)
-
   // Tabs state
   const [tabs, setTabs] = useState<TabItem[]>([])
   const [activeTabId, setActiveTabId] = useState<string>('tab-1')
 
-  const leftTab = tabs.find((t) => t.id === (isSplitView ? leftTabId : activeTabId)) || tabs[0]
-  const rightTab = tabs.find((t) => t.id === rightTabId) || tabs[1] || tabs[0]
   const activeTab = tabs.find((t) => t.id === activeTabId) || tabs[0]
 
   // Initialize Web Worker
@@ -69,7 +60,7 @@ export function App() {
     parserWorkerRef.current = worker
 
     worker.onmessage = (e: MessageEvent) => {
-      const { type, tabId, baseTabId, requestId, payload, progress, message } = e.data
+      const { type, tabId, requestId, payload, progress, message } = e.data
 
       if (type === 'PROGRESS') {
         if (!isLatestWorkerRequest(`parse:${tabId}`, requestId)) return
@@ -151,31 +142,6 @@ export function App() {
         if (!isLatestWorkerRequest(`search:${tabId}`, requestId)) return
         setTabs((prev) =>
           prev.map((tab) => (tab.id === tabId ? { ...tab, error: payload.error, searchMatchCount: 0, searchMatchIndex: 0 } : tab))
-        )
-      } else if (type === 'DIFF_RESULT') {
-        if (!isLatestWorkerRequest(`diff:${baseTabId}`, requestId)) return
-        const { diffResults, stats, truncated } = payload
-        setTabs((prev) =>
-          prev.map((tab) =>
-            tab.id === baseTabId
-              ? {
-                  ...tab,
-                  diffResults,
-                  diffStats: stats,
-                  diffTruncated: truncated,
-                  isDiffLoading: false,
-                }
-              : tab
-          )
-        )
-      } else if (type === 'DIFF_ERROR') {
-        if (!isLatestWorkerRequest(`diff:${baseTabId}`, requestId)) return
-        setTabs((prev) =>
-          prev.map((tab) =>
-            tab.id === baseTabId
-              ? { ...tab, error: payload.error, isDiffLoading: false }
-              : tab
-          )
         )
       } else if (type === 'TABLE_SLICE_RESULT') {
         if (!isLatestWorkerRequest(`table:${tabId}`, requestId)) return
@@ -303,9 +269,6 @@ export function App() {
               searchMatchIndex: 0,
               jsonPathQuery: '',
               matchCount: undefined,
-              diffResults: undefined,
-              diffStats: undefined,
-              diffTruncated: undefined,
             }
           : t
       )
@@ -314,23 +277,6 @@ export function App() {
     parserWorkerRef.current?.postMessage({
       type: 'PARSE_RAW',
       payload: { tabId, requestId, rawText, isJsonL, fileSize: fileSize ?? rawText.length },
-    })
-  }, [createWorkerRequest])
-
-  // Request Diff calculation from Worker
-  const handleRequestDiff = useCallback((baseTabId: string, targetTabId: string, manualRightJson?: string) => {
-    const requestId = createWorkerRequest(`diff:${baseTabId}`)
-    setTabs((prev) =>
-      prev.map((t) => (t.id === baseTabId ? { ...t, isDiffLoading: true } : t))
-    )
-    parserWorkerRef.current?.postMessage({
-      type: 'COMPUTE_DIFF',
-      payload: {
-        baseTabId,
-        targetTabId,
-        manualRightJson,
-        requestId,
-      },
     })
   }, [createWorkerRequest])
 
@@ -357,66 +303,6 @@ export function App() {
     [createWorkerRequest]
   )
 
-  // Toggle Split Screen Mode
-  const handleToggleSplitView = useCallback(() => {
-    if (isSplitView) {
-      setIsSplitView(false)
-      return
-    }
-
-    if (tabs.length === 1) {
-      const secondText = generateSampleJson('medium')
-      const secondTabId = 'tab-2'
-      const secondTab: TabItem = {
-        id: secondTabId,
-        title: 'products.json',
-        fileSize: secondText.length,
-        rawText: secondText,
-        flatNodes: [],
-        candidateArrays: [],
-        tableRows: [],
-        tableColumns: [],
-        isJsonL: false,
-        viewMode: 'table',
-        searchQuery: '',
-        searchOptions: {
-          caseSensitive: false,
-          isRegex: false,
-          searchKeys: true,
-          searchValues: true,
-        },
-        jsonPathQuery: '',
-        isFiltered: false,
-        stats: {
-          fileSize: secondText.length,
-          totalNodes: 0,
-          totalKeys: 0,
-          maxDepth: 0,
-          arrayCount: 0,
-          objectCount: 0,
-          stringCount: 0,
-          numberCount: 0,
-          booleanCount: 0,
-          nullCount: 0,
-          typeDistribution: {},
-          topLevelKeys: [],
-          parseTimeMs: 0,
-        },
-        isLoading: true,
-        parseProgress: 15,
-      }
-      setTabs((prev) => [...prev, secondTab])
-      setLeftTabId(activeTabId)
-      setRightTabId(secondTabId)
-      parseTabContent(secondTabId, secondText, false, secondText.length)
-    } else {
-      setLeftTabId(activeTabId)
-      const other = tabs.find((t) => t.id !== activeTabId)
-      setRightTabId(other ? other.id : tabs[0]?.id || activeTabId)
-    }
-    setIsSplitView(true)
-  }, [isSplitView, tabs, activeTabId, parseTabContent])
-
   // Handle open file
   const handleOpenFile = useCallback(async () => {
     try {
@@ -426,7 +312,6 @@ export function App() {
       const existingTab = fileData.filePath ? tabs.find((tab) => tab.filePath === fileData.filePath) : undefined
       if (existingTab) {
         setActiveTabId(existingTab.id)
-        if (isSplitView) setRightTabId(existingTab.id)
         return
       }
 
@@ -478,16 +363,13 @@ export function App() {
         prev.length === 1 && prev[0].title === 'welcome.json' ? [newTab] : [...prev, newTab]
       )
       setActiveTabId(newTabId)
-      if (isSplitView) {
-        setRightTabId(newTabId)
-      }
       if (!fileData.isLargeFile) {
         parseTabContent(newTabId, fileData.content, fileData.isJsonL, fileData.size)
       }
     } catch (err: any) {
       alert(`无法打开文件: ${err?.message || '未知错误'}`)
     }
-  }, [isSplitView, parseTabContent, tabs])
+  }, [parseTabContent, tabs])
 
   // Tab management
   const handleNewTab = useCallback(() => {
@@ -550,13 +432,7 @@ export function App() {
     if (activeTabId === id) {
       setActiveTabId(nextTabs[0].id)
     }
-    if (leftTabId === id) {
-      setLeftTabId(nextTabs[0].id)
-    }
-    if (rightTabId === id) {
-      setRightTabId(nextTabs[1]?.id || nextTabs[0].id)
-    }
-  }, [tabs, activeTabId, leftTabId, rightTabId])
+  }, [tabs, activeTabId])
 
   // Node Toggle in Virtual Tree for a target tab
   const handleToggleNodeForTab = useCallback((targetTabId: string, node: VirtualTreeNode) => {
@@ -746,7 +622,6 @@ export function App() {
       const existingTab = tabs.find((tab) => tab.filePath === filePath)
       if (existingTab) {
         setActiveTabId(existingTab.id)
-        if (isSplitView) setRightTabId(existingTab.id)
         return
       }
 
@@ -801,19 +676,17 @@ export function App() {
         return [...prev, newTab]
       })
       setActiveTabId(newTabId)
-      if (isSplitView) setRightTabId(newTabId)
       if (!fileData.isLargeFile) {
         parseTabContent(newTabId, fileData.content, fileData.isJsonL, fileData.size)
       }
     } catch (err) {
       console.error('Failed to open file from path:', err)
     }
-  }, [tabs, isSplitView, parseTabContent])
+  }, [tabs, parseTabContent])
 
   // Stable refs for menu actions
   const menuActionsRef = useRef({
     handleNewTab,
-    handleToggleSplitView,
     handleChangeViewModeForTab,
     setIsAboutModalOpen,
     setIsExportModalOpen,
@@ -824,7 +697,6 @@ export function App() {
   useEffect(() => {
     menuActionsRef.current = {
       handleNewTab,
-      handleToggleSplitView,
       handleChangeViewModeForTab,
       setIsAboutModalOpen,
       setIsExportModalOpen,
@@ -875,9 +747,6 @@ export function App() {
     const cleanupSwitchView = window.electronAPI.onMenuAction('app:switch-view', (mode: ViewMode) => {
       menuActionsRef.current.handleChangeViewModeForTab(menuActionsRef.current.activeTabId, mode)
     })
-    const cleanupToggleSplit = window.electronAPI.onMenuAction('app:toggle-split', () => {
-      menuActionsRef.current.handleToggleSplitView()
-    })
 
     return () => {
       cleanupAbout?.()
@@ -886,7 +755,6 @@ export function App() {
       cleanupExport?.()
       cleanupSample?.()
       cleanupSwitchView?.()
-      cleanupToggleSplit?.()
     }
   }, [openFileFromPath])
 
@@ -949,7 +817,6 @@ export function App() {
           }
           setTabs((prev) => [...prev, newTab])
           setActiveTabId(newTabId)
-          if (isSplitView) setRightTabId(newTabId)
           return
         }
         const reader = new FileReader()
@@ -997,9 +864,6 @@ export function App() {
           }
           setTabs((prev) => [...prev, newTab])
           setActiveTabId(newTabId)
-          if (isSplitView) {
-            setRightTabId(newTabId)
-          }
           parseTabContent(newTabId, content, isJsonL, file.size)
         }
         reader.readAsText(file)
@@ -1013,7 +877,7 @@ export function App() {
       window.removeEventListener('dragover', handleDragOver)
       window.removeEventListener('drop', handleDrop)
     }
-  }, [parseTabContent, isSplitView])
+  }, [parseTabContent])
 
   // Keyboard Shortcuts
   useEffect(() => {
@@ -1031,9 +895,6 @@ export function App() {
       } else if (isCmdOrCtrl && e.key.toLowerCase() === 'w') {
         e.preventDefault()
         if (activeTab) handleCloseTab(activeTab.id)
-      } else if (isCmdOrCtrl && (e.key === '\\' || e.key === '|')) {
-        e.preventDefault()
-        handleToggleSplitView()
       } else if (isCmdOrCtrl && e.key === '1') {
         e.preventDefault()
         handleChangeViewModeForTab(activeTabId, 'tree')
@@ -1046,15 +907,12 @@ export function App() {
       } else if (isCmdOrCtrl && e.key === '4') {
         e.preventDefault()
         handleChangeViewModeForTab(activeTabId, 'stats')
-      } else if (isCmdOrCtrl && e.key === '5') {
-        e.preventDefault()
-        handleChangeViewModeForTab(activeTabId, 'diff')
       }
     }
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [activeTab, handleCloseTab, handleOpenFile, handleNewTab, handleToggleSplitView, handleChangeViewModeForTab, activeTabId])
+  }, [activeTab, handleCloseTab, handleOpenFile, handleNewTab, handleChangeViewModeForTab, activeTabId])
 
   return (
     <div className="flex flex-col h-screen w-screen bg-white dark:bg-[#18181b] text-gray-900 dark:text-gray-200 overflow-hidden font-sans transition-colors">
@@ -1064,7 +922,6 @@ export function App() {
         activeTabId={activeTabId}
         theme={theme}
         accent={accent}
-        isSplitView={isSplitView}
         onSelectTab={setActiveTabId}
         onCloseTab={handleCloseTab}
         onNewTab={handleNewTab}
@@ -1076,113 +933,30 @@ export function App() {
         onToggleTheme={toggleTheme}
         onSetTheme={setTheme}
         onSetAccent={setAccent}
-        onToggleSplitView={handleToggleSplitView}
       />
 
-      {/* Main Viewport Content Area (Single or Split) */}
+      {/* Main Viewport Content Area */}
       <main className="flex-1 relative overflow-hidden flex">
-        {isSplitView ? (
-          /* Split View Mode: Left and Right Panes with Divider */
-          <div className="flex-1 flex w-full h-full overflow-hidden">
-            {/* Left Pane */}
-            <div style={{ width: `${splitRatio * 100}%` }} className="h-full flex flex-col overflow-hidden">
-              {leftTab && (
-                <JsonPane
-                  tab={leftTab}
-                  allTabs={tabs}
-                  isSplitView={true}
-                  paneSide="left"
-                  theme={resolvedTheme}
-                  onSelectTab={setLeftTabId}
-                  onCloseSplit={() => setIsSplitView(false)}
-                  onChangeViewMode={(mode) => handleChangeViewModeForTab(leftTab.id, mode)}
-                  onToggleNode={(node) => handleToggleNodeForTab(leftTab.id, node)}
-                  onExpandLevel={(lvl) => handleExpandLevelForTab(leftTab.id, lvl)}
-                  onCollapseAll={() => handleCollapseAllForTab(leftTab.id)}
-                  onExpandAll={() => handleExpandAllForTab(leftTab.id)}
-                  onSearchChange={(q) => handleSearchChangeForTab(leftTab.id, q)}
-                  onSearchOptionsChange={(opts) => handleSearchOptionsChangeForTab(leftTab.id, opts)}
-                  onNextSearchMatch={() => handleNextSearchMatchForTab(leftTab.id)}
-                  onPrevSearchMatch={() => handlePrevSearchMatchForTab(leftTab.id)}
-                  onJsonPathChange={(p) => handleJsonPathChangeForTab(leftTab.id, p)}
-                  onExecuteJsonPath={(p) => handleExecuteJsonPathForTab(leftTab.id, p)}
-                  onResetJsonPath={() => handleResetJsonPathForTab(leftTab.id)}
-                  onFilterPath={(path) => handleExecuteJsonPathForTab(leftTab.id, path)}
-                  onEditorChange={(text) => handleEditorChangeForTab(leftTab.id, text)}
-                  onFormat={() => parseTabContent(leftTab.id, leftTab.rawText, leftTab.isJsonL)}
-                  onSelectTableArrayKey={(key) => handleSelectTableArrayKeyForTab(leftTab.id, key)}
-                  onRequestDiff={handleRequestDiff}
-                />
-              )}
-            </div>
-
-            {/* Draggable Divider */}
-            <SplitDivider
-              onResize={setSplitRatio}
-              onReset={() => setSplitRatio(0.5)}
-            />
-
-            {/* Right Pane */}
-            <div style={{ width: `${(1 - splitRatio) * 100}%` }} className="h-full flex flex-col overflow-hidden">
-              {rightTab && (
-                <JsonPane
-                  tab={rightTab}
-                  allTabs={tabs}
-                  isSplitView={true}
-                  paneSide="right"
-                  theme={resolvedTheme}
-                  onSelectTab={setRightTabId}
-                  onCloseSplit={() => setIsSplitView(false)}
-                  onChangeViewMode={(mode) => handleChangeViewModeForTab(rightTab.id, mode)}
-                  onToggleNode={(node) => handleToggleNodeForTab(rightTab.id, node)}
-                  onExpandLevel={(lvl) => handleExpandLevelForTab(rightTab.id, lvl)}
-                  onCollapseAll={() => handleCollapseAllForTab(rightTab.id)}
-                  onExpandAll={() => handleExpandAllForTab(rightTab.id)}
-                  onSearchChange={(q) => handleSearchChangeForTab(rightTab.id, q)}
-                  onSearchOptionsChange={(opts) => handleSearchOptionsChangeForTab(rightTab.id, opts)}
-                  onNextSearchMatch={() => handleNextSearchMatchForTab(rightTab.id)}
-                  onPrevSearchMatch={() => handlePrevSearchMatchForTab(rightTab.id)}
-                  onJsonPathChange={(p) => handleJsonPathChangeForTab(rightTab.id, p)}
-                  onExecuteJsonPath={(p) => handleExecuteJsonPathForTab(rightTab.id, p)}
-                  onResetJsonPath={() => handleResetJsonPathForTab(rightTab.id)}
-                  onFilterPath={(path) => handleExecuteJsonPathForTab(rightTab.id, path)}
-                  onEditorChange={(text) => handleEditorChangeForTab(rightTab.id, text)}
-                  onFormat={() => parseTabContent(rightTab.id, rightTab.rawText, rightTab.isJsonL)}
-                  onSelectTableArrayKey={(key) => handleSelectTableArrayKeyForTab(rightTab.id, key)}
-                  onRequestDiff={handleRequestDiff}
-                />
-              )}
-            </div>
-          </div>
-        ) : (
-          /* Single Viewport Mode */
-          activeTab && (
-            <JsonPane
-              tab={activeTab}
-              allTabs={tabs}
-              isSplitView={false}
-              paneSide="single"
-              theme={resolvedTheme}
-              onSelectTab={setActiveTabId}
-              onChangeViewMode={(mode) => handleChangeViewModeForTab(activeTab.id, mode)}
-              onToggleNode={(node) => handleToggleNodeForTab(activeTab.id, node)}
-              onExpandLevel={(lvl) => handleExpandLevelForTab(activeTab.id, lvl)}
-              onCollapseAll={() => handleCollapseAllForTab(activeTab.id)}
-              onExpandAll={() => handleExpandAllForTab(activeTab.id)}
-              onSearchChange={(q) => handleSearchChangeForTab(activeTab.id, q)}
-              onSearchOptionsChange={(opts) => handleSearchOptionsChangeForTab(activeTab.id, opts)}
-              onNextSearchMatch={() => handleNextSearchMatchForTab(activeTab.id)}
-              onPrevSearchMatch={() => handlePrevSearchMatchForTab(activeTab.id)}
-              onJsonPathChange={(p) => handleJsonPathChangeForTab(activeTab.id, p)}
-              onExecuteJsonPath={(p) => handleExecuteJsonPathForTab(activeTab.id, p)}
-              onResetJsonPath={() => handleResetJsonPathForTab(activeTab.id)}
-              onFilterPath={(path) => handleExecuteJsonPathForTab(activeTab.id, path)}
-              onEditorChange={(text) => handleEditorChangeForTab(activeTab.id, text)}
-              onFormat={() => parseTabContent(activeTab.id, activeTab.rawText, activeTab.isJsonL)}
-              onSelectTableArrayKey={(key) => handleSelectTableArrayKeyForTab(activeTab.id, key)}
-              onRequestDiff={handleRequestDiff}
-            />
-          )
+        {activeTab && (
+          <JsonPane
+            tab={activeTab}
+            theme={resolvedTheme}
+            onToggleNode={(node) => handleToggleNodeForTab(activeTab.id, node)}
+            onExpandLevel={(lvl) => handleExpandLevelForTab(activeTab.id, lvl)}
+            onCollapseAll={() => handleCollapseAllForTab(activeTab.id)}
+            onExpandAll={() => handleExpandAllForTab(activeTab.id)}
+            onSearchChange={(q) => handleSearchChangeForTab(activeTab.id, q)}
+            onSearchOptionsChange={(opts) => handleSearchOptionsChangeForTab(activeTab.id, opts)}
+            onNextSearchMatch={() => handleNextSearchMatchForTab(activeTab.id)}
+            onPrevSearchMatch={() => handlePrevSearchMatchForTab(activeTab.id)}
+            onJsonPathChange={(p) => handleJsonPathChangeForTab(activeTab.id, p)}
+            onExecuteJsonPath={(p) => handleExecuteJsonPathForTab(activeTab.id, p)}
+            onResetJsonPath={() => handleResetJsonPathForTab(activeTab.id)}
+            onFilterPath={(path) => handleExecuteJsonPathForTab(activeTab.id, path)}
+            onEditorChange={(text) => handleEditorChangeForTab(activeTab.id, text)}
+            onFormat={() => parseTabContent(activeTab.id, activeTab.rawText, activeTab.isJsonL)}
+            onSelectTableArrayKey={(key) => handleSelectTableArrayKeyForTab(activeTab.id, key)}
+          />
         )}
       </main>
 
@@ -1243,9 +1017,6 @@ export function App() {
           }
           setTabs((prev) => [...prev, newTab])
           setActiveTabId(newTabId)
-          if (isSplitView) {
-            setRightTabId(newTabId)
-          }
           parseTabContent(newTabId, jsonText, isJsonL, jsonText.length)
         }}
       />

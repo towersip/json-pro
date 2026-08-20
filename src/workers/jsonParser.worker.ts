@@ -1,5 +1,5 @@
 import { JSONPath } from 'jsonpath-plus'
-import { JsonStats, JsonValueType, VirtualTreeNode, DiffResult } from '../types'
+import { JsonStats, JsonValueType, VirtualTreeNode } from '../types'
 
 const ARRAY_CHUNK_SIZE = 500 // Group large arrays into chunks of 500
 const MAX_SEARCH_MATCHES = 10000
@@ -476,113 +476,6 @@ function collectExpandedPaths(rootData: any, maxDepth: number): Set<string> {
 }
 
 /**
- * Compute JSON diff asynchronously in Worker thread
- */
-function computeJsonDiffInternal(left: any, right: any, maxDifferences = 10000): { results: DiffResult[]; truncated: boolean } {
-  const results: DiffResult[] = []
-  let count = 0
-  let isTruncated = false
-
-  function compare(l: any, r: any, currentPath: string, depth: number) {
-    if (count >= maxDifferences) {
-      isTruncated = true
-      return
-    }
-
-    if (l === r) {
-      results.push({
-        path: currentPath,
-        type: 'unchanged',
-        leftVal: l,
-        rightVal: r,
-        depth,
-      })
-      count++
-      return
-    }
-
-    if (l === undefined && r !== undefined) {
-      results.push({
-        path: currentPath,
-        type: 'added',
-        rightVal: r,
-        depth,
-      })
-      count++
-      return
-    }
-
-    if (l !== undefined && r === undefined) {
-      results.push({
-        path: currentPath,
-        type: 'removed',
-        leftVal: l,
-        depth,
-      })
-      count++
-      return
-    }
-
-    const typeL = typeof l
-    const typeR = typeof r
-
-    if (typeL !== typeR || l === null || r === null || typeL !== 'object') {
-      results.push({
-        path: currentPath,
-        type: 'modified',
-        leftVal: l,
-        rightVal: r,
-        depth,
-      })
-      count++
-      return
-    }
-
-    const isArrayL = Array.isArray(l)
-    const isArrayR = Array.isArray(r)
-
-    if (isArrayL !== isArrayR) {
-      results.push({
-        path: currentPath,
-        type: 'modified',
-        leftVal: l,
-        rightVal: r,
-        depth,
-      })
-      count++
-      return
-    }
-
-    if (isArrayL) {
-      const maxLen = Math.max(l.length, r.length)
-      for (let i = 0; i < maxLen; i++) {
-        if (count >= maxDifferences) {
-          isTruncated = true
-          break
-        }
-        const itemPath = `${currentPath}[${i}]`
-        compare(l[i], r[i], itemPath, depth + 1)
-      }
-    } else {
-      const keysSet = new Set<string>()
-      for (const k in l) keysSet.add(k)
-      for (const k in r) keysSet.add(k)
-      for (const k of keysSet) {
-        if (count >= maxDifferences) {
-          isTruncated = true
-          break
-        }
-        const itemPath = getObjectPath(currentPath, k)
-        compare(l[k], r[k], itemPath, depth + 1)
-      }
-    }
-  }
-
-  compare(left, right, '$', 0)
-  return { results, truncated: isTruncated }
-}
-
-/**
  * Streaming parser for JSONL / NDJSON (avoids giant intermediate array allocations)
  */
 function parseJsonLLines(rawText: string): any[] {
@@ -830,65 +723,6 @@ self.onmessage = async (e: MessageEvent) => {
         tabId,
         requestId,
         payload: { error: err?.message || 'JSONPath 查询错误', path },
-      })
-    }
-  } else if (type === 'COMPUTE_DIFF') {
-    // Heavy diff calculation offloaded to Web Worker
-    const { baseTabId, targetTabId, manualRightJson, requestId } = payload
-    try {
-      const baseData = dataStore.get(baseTabId)
-      let targetData: any = undefined
-
-      if (targetTabId) {
-        targetData = dataStore.get(targetTabId)
-      } else if (manualRightJson !== undefined) {
-        targetData = manualRightJson.trim() ? JSON.parse(manualRightJson) : undefined
-      }
-
-      if (baseData === undefined || targetData === undefined) {
-        self.postMessage({
-          type: 'DIFF_RESULT',
-          baseTabId,
-          requestId,
-          payload: {
-            diffResults: [],
-            stats: { added: 0, removed: 0, modified: 0, unchanged: 0 },
-            truncated: false,
-          },
-        })
-        return
-      }
-
-      const { results: diffResults, truncated } = computeJsonDiffInternal(baseData, targetData, 20000)
-
-      let added = 0
-      let removed = 0
-      let modified = 0
-      let unchanged = 0
-      for (let i = 0; i < diffResults.length; i++) {
-        const t = diffResults[i].type
-        if (t === 'added') added++
-        else if (t === 'removed') removed++
-        else if (t === 'modified') modified++
-        else if (t === 'unchanged') unchanged++
-      }
-
-      self.postMessage({
-        type: 'DIFF_RESULT',
-        baseTabId,
-        requestId,
-        payload: {
-          diffResults,
-          stats: { added, removed, modified, unchanged },
-          truncated,
-        },
-      })
-    } catch (err: any) {
-      self.postMessage({
-        type: 'DIFF_ERROR',
-        baseTabId,
-        requestId,
-        payload: { error: err?.message || '比对过程中发生错误' },
       })
     }
   } else if (type === 'GET_TABLE_SLICE') {

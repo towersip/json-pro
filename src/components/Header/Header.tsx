@@ -9,14 +9,12 @@ import {
   Table as TableIcon,
   Code2,
   BarChart3,
-  GitCompare,
   Check,
   FileJson,
   Sun,
   Moon,
   Laptop,
-  Palette,
-  Columns2
+  Palette
 } from 'lucide-react'
 import { TabItem, ViewMode } from '../../types'
 import { ThemeMode, AccentColor, ACCENT_PALETTES } from '../../hooks/useTheme'
@@ -28,7 +26,6 @@ interface HeaderProps {
   activeTabId: string
   theme: ThemeMode
   accent: AccentColor
-  isSplitView?: boolean
   onSelectTab: (id: string) => void
   onCloseTab: (id: string) => void
   onNewTab: () => void
@@ -39,7 +36,6 @@ interface HeaderProps {
   onToggleTheme: () => void
   onSetTheme: (theme: ThemeMode) => void
   onSetAccent: (accent: AccentColor) => void
-  onToggleSplitView?: () => void
   onOpenAbout?: () => void
 }
 
@@ -48,7 +44,6 @@ export const HeaderComponent: React.FC<HeaderProps> = ({
   activeTabId,
   theme,
   accent,
-  isSplitView = false,
   onSelectTab,
   onCloseTab,
   onNewTab,
@@ -59,7 +54,6 @@ export const HeaderComponent: React.FC<HeaderProps> = ({
   onToggleTheme,
   onSetTheme,
   onSetAccent,
-  onToggleSplitView,
   onOpenAbout,
 }) => {
   const [showThemeMenu, setShowThemeMenu] = useState(false)
@@ -127,29 +121,8 @@ export const HeaderComponent: React.FC<HeaderProps> = ({
           </button>
         </div>
 
-        {/* Right: Quick Actions, Split Toggle, Palette & Theme */}
+        {/* Right: Quick Actions, Palette & Theme */}
         <div className="flex flex-shrink-0 items-center space-x-1.5 z-10" style={{ WebkitAppRegion: 'no-drag' } as any}>
-          {/* Split View Toggle */}
-          {onToggleSplitView && (
-            <button
-              onClick={onToggleSplitView}
-              title={`分屏查看两份 JSON (${isSplitView ? '点击恢复单屏' : '点击开启左右双栏分屏'})`}
-              style={{
-                backgroundColor: isSplitView ? 'var(--accent-subtle)' : undefined,
-                color: isSplitView ? 'var(--accent-primary)' : undefined,
-                borderColor: isSplitView ? 'var(--accent-border)' : undefined,
-              }}
-              className={`flex items-center space-x-1 px-2.5 h-8 rounded-lg text-xs font-medium border transition-colors ${
-                isSplitView
-                  ? 'font-bold shadow-xs'
-                  : 'bg-gray-200/70 hover:bg-gray-300/70 dark:bg-[#27272a] dark:hover:bg-[#323238] text-gray-700 dark:text-gray-200 border-gray-300 dark:border-[#3a3a40]'
-              }`}
-            >
-              <Columns2 className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{isSplitView ? '退出分屏' : '双屏对比'}</span>
-            </button>
-          )}
-
           {/* Accent Color Swatch Picker */}
           <div className="relative">
             <button
@@ -306,9 +279,8 @@ export const HeaderComponent: React.FC<HeaderProps> = ({
         </div>
       </div>
 
-      {/* Secondary Bar: Single Pane View Mode Switcher (Shown when not in split mode) */}
-      {!isSplitView && (
-        <div className="flex items-center justify-between px-3 py-1.5 bg-[#f0f2f5] dark:bg-[#18181b] transition-colors">
+      {/* Secondary Bar: View Mode Switcher */}
+      <div className="flex items-center justify-between px-3 py-1.5 bg-[#f0f2f5] dark:bg-[#18181b] transition-colors">
           {/* View Mode Navigation Pills */}
           <div className="flex items-center space-x-1 p-0.5 bg-gray-200/80 dark:bg-[#202024] rounded-lg border border-gray-300 dark:border-[#2d2d32]">
             <button
@@ -375,21 +347,6 @@ export const HeaderComponent: React.FC<HeaderProps> = ({
               <span>结构与指标 (Stats)</span>
             </button>
 
-            <button
-              onClick={() => onChangeViewMode('diff')}
-              style={{
-                backgroundColor: activeTab?.viewMode === 'diff' ? 'var(--accent-primary)' : undefined,
-                color: activeTab?.viewMode === 'diff' ? '#ffffff' : undefined,
-              }}
-              className={`flex items-center space-x-1.5 px-3 py-1 rounded-md text-xs font-medium transition-colors ${
-                activeTab?.viewMode === 'diff'
-                  ? 'shadow-sm'
-                  : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200 hover:bg-black/5 dark:hover:bg-white/5'
-              }`}
-            >
-              <GitCompare className="w-3.5 h-3.5" />
-              <span>差异对比 (Diff)</span>
-            </button>
           </div>
 
           {/* Status Indicator */}
@@ -414,7 +371,6 @@ export const HeaderComponent: React.FC<HeaderProps> = ({
             </div>
           )}
         </div>
-      )}
     </header>
   )
 }

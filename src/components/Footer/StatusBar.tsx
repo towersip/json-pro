@@ -75,9 +75,7 @@ export const StatusBarComponent: React.FC<StatusBarProps> = ({ activeTab, onOpen
       <div className="hidden lg:flex items-center space-x-3 text-[10px] text-gray-400 dark:text-gray-500 font-sans">
         <span>{modKey}O 打开</span>
         <span>•</span>
-        <span>{modKey}\ 分屏</span>
-        <span>•</span>
-        <span>{modKey}1~5 视图</span>
+        <span>{modKey}1~4 视图</span>
       </div>
 
       {/* Right: Engine status & About App Trigger */}

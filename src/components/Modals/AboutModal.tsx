@@ -101,7 +101,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({ isOpen, onClose }) => {
             </div>
             <div className="flex items-start space-x-2 text-gray-600 dark:text-gray-300">
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 mt-0.5 flex-shrink-0" />
-              <span><strong>多维视图分析</strong>：虚拟树形 (Tree)、二维表格 (Table)、源码 (Raw)、统计 (Stats)、比对 (Diff)</span>
+              <span><strong>多维视图分析</strong>：虚拟树形 (Tree)、二维表格 (Table)、源码 (Raw)、统计 (Stats)</span>
             </div>
             <div className="flex items-start space-x-2 text-gray-600 dark:text-gray-300">
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 mt-0.5 flex-shrink-0" />

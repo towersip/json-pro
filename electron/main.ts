@@ -195,17 +195,6 @@ function createApplicationMenu() {
         accelerator: 'CmdOrCtrl+4',
         click: () => sendToActiveWindow('app:switch-view', 'stats')
       },
-      {
-        label: '差异比对 (Diff)',
-        accelerator: 'CmdOrCtrl+5',
-        click: () => sendToActiveWindow('app:switch-view', 'diff')
-      },
-      { type: 'separator' },
-      {
-        label: '开启/退出双屏分屏',
-        accelerator: 'CmdOrCtrl+\\',
-        click: () => sendToActiveWindow('app:toggle-split')
-      },
       { type: 'separator' },
       { role: 'reload', label: '刷新' },
       { role: 'toggleDevTools', label: '切换开发者工具' },

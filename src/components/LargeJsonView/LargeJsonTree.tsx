@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AlertCircle, Database, FileCode2, Loader2, RefreshCw, ShieldCheck } from 'lucide-react'
+import { AlertCircle, Database, FileCode2, Loader2, ShieldCheck } from 'lucide-react'
 import { CandidateArray, LargeFileSource, ViewMode, VirtualTreeNode } from '../../types'
 import { JsonTableView } from '../TableView/JsonTableView'
 import { VirtualJsonTree } from '../TreeView/VirtualJsonTree'
@@ -421,10 +421,6 @@ const LargeJsonTreeComponent: React.FC<LargeJsonTreeProps> = ({ source, title, f
     return <LargeFileRawPreview title={title} fileSize={fileSize} preview={rawPreview} />
   }
 
-  if (viewMode === 'diff') {
-    return <LargeFileUnavailable title="超大文件暂不执行全量 Diff" detail="Diff 需要同时构建两份完整 JSON 对象，会违背大文件模式的内存边界。" />
-  }
-
   return (
     <div className="h-full flex flex-col relative">
       <LargeFileBanner fileSize={fileSize} message="节点按需读取；展开或点击“更多”时才访问对应字节范围。" />
@@ -493,14 +489,6 @@ const LargeFileRawPreview: React.FC<{ title: string; fileSize: number; preview: 
     <pre className="flex-1 overflow-auto p-4 text-xs font-mono whitespace-pre-wrap break-all text-gray-700 dark:text-gray-300 select-text">
       {preview || `正在读取 ${title}…`}
     </pre>
-  </div>
-)
-
-const LargeFileUnavailable: React.FC<{ title: string; detail: string }> = ({ title, detail }) => (
-  <div className="h-full flex flex-col items-center justify-center gap-3 p-8 text-center bg-gray-50 dark:bg-[#18181b]">
-    <RefreshCw className="w-10 h-10 text-amber-500" />
-    <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-200">{title}</h3>
-    <p className="max-w-md text-xs leading-relaxed text-gray-500 dark:text-gray-400">{detail}</p>
   </div>
 )
 

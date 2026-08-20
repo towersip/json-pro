@@ -28,7 +28,7 @@ export interface VirtualTreeNode {
   childCountKnown?: boolean
 }
 
-export type ViewMode = 'tree' | 'table' | 'editor' | 'stats' | 'diff'
+export type ViewMode = 'tree' | 'table' | 'editor' | 'stats'
 
 export interface JsonStats {
   fileSize: number
@@ -50,13 +50,6 @@ export interface CandidateArray {
   key: string
   label: string
   count: number
-}
-
-export interface DiffStats {
-  added: number
-  removed: number
-  modified: number
-  unchanged: number
 }
 
 export interface TabItem {
@@ -84,10 +77,6 @@ export interface TabItem {
   parseProgress: number // 0 - 100
   error?: string
   isDirty?: boolean
-  diffResults?: DiffResult[]
-  diffStats?: DiffStats
-  diffTruncated?: boolean
-  isDiffLoading?: boolean
   /** Files at or above the large-file threshold stay range-backed. */
   isLargeFile?: boolean
   largeSource?: LargeFileSource
@@ -113,12 +102,4 @@ export interface TableColumn {
   type: JsonValueType
   visible: boolean
   width?: number
-}
-
-export interface DiffResult {
-  path: string
-  type: 'added' | 'removed' | 'modified' | 'unchanged'
-  leftVal?: any
-  rightVal?: any
-  depth: number
 }
