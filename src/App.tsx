@@ -102,6 +102,29 @@ export function App() {
               : tab
           )
         )
+      } else if (type === 'DIFF_RESULT') {
+        const { diffResults, stats, truncated } = payload
+        setTabs((prev) =>
+          prev.map((tab) =>
+            tab.viewMode === 'diff' || tab.id === activeTabId
+              ? {
+                  ...tab,
+                  diffResults,
+                  diffStats: stats,
+                  diffTruncated: truncated,
+                  isDiffLoading: false,
+                }
+              : tab
+          )
+        )
+      } else if (type === 'DIFF_ERROR') {
+        setTabs((prev) =>
+          prev.map((tab) =>
+            tab.id === activeTabId
+              ? { ...tab, error: payload.error, isDiffLoading: false }
+              : tab
+          )
+        )
       } else if (type === 'TABLE_SLICE_RESULT') {
         const { rows, columns } = payload
         setTabs((prev) =>
@@ -212,69 +235,84 @@ export function App() {
     })
   }, [])
 
+  // Request Diff calculation from Worker
+  const handleRequestDiff = useCallback((baseTabId: string, targetTabId: string, manualRightJson?: string) => {
+    setTabs((prev) =>
+      prev.map((t) => (t.id === baseTabId ? { ...t, isDiffLoading: true } : t))
+    )
+    parserWorkerRef.current?.postMessage({
+      type: 'COMPUTE_DIFF',
+      payload: {
+        baseTabId,
+        targetTabId,
+        manualRightJson,
+      },
+    })
+  }, [])
+
   // Toggle Split Screen Mode
-  const handleToggleSplitView = () => {
-    if (!isSplitView) {
-      // Entering split view
-      if (tabs.length === 1) {
-        // Automatically create a second demo tab so user sees two sides immediately
-        const secondText = generateSampleJson('medium')
-        const secondTabId = 'tab-2'
-        const secondTab: TabItem = {
-          id: secondTabId,
-          title: 'products.json',
-          fileSize: secondText.length,
-          rawText: secondText,
-          flatNodes: [],
-          candidateArrays: [],
-          tableRows: [],
-          tableColumns: [],
-          isJsonL: false,
-          viewMode: 'table',
-          searchQuery: '',
-          searchOptions: {
-            caseSensitive: false,
-            isRegex: false,
-            searchKeys: true,
-            searchValues: true,
-          },
-          jsonPathQuery: '',
-          isFiltered: false,
-          stats: {
+  const handleToggleSplitView = useCallback(() => {
+    setIsSplitView((prev) => {
+      if (!prev) {
+        if (tabs.length === 1) {
+          const secondText = generateSampleJson('medium')
+          const secondTabId = 'tab-2'
+          const secondTab: TabItem = {
+            id: secondTabId,
+            title: 'products.json',
             fileSize: secondText.length,
-            totalNodes: 0,
-            totalKeys: 0,
-            maxDepth: 0,
-            arrayCount: 0,
-            objectCount: 0,
-            stringCount: 0,
-            numberCount: 0,
-            booleanCount: 0,
-            nullCount: 0,
-            typeDistribution: {},
-            topLevelKeys: [],
-            parseTimeMs: 0,
-          },
-          isLoading: true,
-          parseProgress: 15,
+            rawText: secondText,
+            flatNodes: [],
+            candidateArrays: [],
+            tableRows: [],
+            tableColumns: [],
+            isJsonL: false,
+            viewMode: 'table',
+            searchQuery: '',
+            searchOptions: {
+              caseSensitive: false,
+              isRegex: false,
+              searchKeys: true,
+              searchValues: true,
+            },
+            jsonPathQuery: '',
+            isFiltered: false,
+            stats: {
+              fileSize: secondText.length,
+              totalNodes: 0,
+              totalKeys: 0,
+              maxDepth: 0,
+              arrayCount: 0,
+              objectCount: 0,
+              stringCount: 0,
+              numberCount: 0,
+              booleanCount: 0,
+              nullCount: 0,
+              typeDistribution: {},
+              topLevelKeys: [],
+              parseTimeMs: 0,
+            },
+            isLoading: true,
+            parseProgress: 15,
+          }
+          setTabs((t) => [...t, secondTab])
+          setLeftTabId(activeTabId)
+          setRightTabId(secondTabId)
+          parseTabContent(secondTabId, secondText, false, secondText.length)
+        } else {
+          setLeftTabId(activeTabId)
+          const other = tabs.find((t) => t.id !== activeTabId)
+          setRightTabId(other ? other.id : tabs[0].id)
         }
-        setTabs((prev) => [...prev, secondTab])
-        setLeftTabId(activeTabId)
-        setRightTabId(secondTabId)
-        parseTabContent(secondTabId, secondText, false, secondText.length)
+        return true
       } else {
-        setLeftTabId(activeTabId)
-        const other = tabs.find((t) => t.id !== activeTabId)
-        setRightTabId(other ? other.id : tabs[0].id)
+        return false
       }
-      setIsSplitView(true)
-    } else {
-      setIsSplitView(false)
-    }
-  }
+    })
+  }, [tabs, activeTabId, parseTabContent])
 
   // Handle open file
-  const handleOpenFile = async () => {
+  const handleOpenFile = useCallback(async () => {
     try {
       const fileData = await openFile()
       if (!fileData) return
@@ -329,7 +367,7 @@ export function App() {
     } catch (err: any) {
       alert(`无法打开文件: ${err?.message || '未知错误'}`)
     }
-  }
+  }, [isSplitView, parseTabContent])
 
   // Handle Drag & Drop
   useEffect(() => {
@@ -464,7 +502,7 @@ export function App() {
   }, [parseTabContent, isSplitView])
 
   // Tab management
-  const handleNewTab = () => {
+  const handleNewTab = useCallback(() => {
     const newTabId = `tab-${Date.now()}`
     const emptyJson = '{\n  "title": "新建 JSON 文档",\n  "created": "' + new Date().toISOString() + '"\n}'
     const newTab: TabItem = {
@@ -508,10 +546,17 @@ export function App() {
     setTabs((prev) => [...prev, newTab])
     setActiveTabId(newTabId)
     parseTabContent(newTabId, emptyJson, false)
-  }
+  }, [parseTabContent])
 
-  const handleCloseTab = (id: string) => {
+  const handleCloseTab = useCallback((id: string) => {
     if (tabs.length <= 1) return
+
+    // Clean up memory in Worker thread
+    parserWorkerRef.current?.postMessage({
+      type: 'CLEANUP_TAB',
+      payload: { tabId: id },
+    })
+
     const nextTabs = tabs.filter((t) => t.id !== id)
     setTabs(nextTabs)
     if (activeTabId === id) {
@@ -523,10 +568,10 @@ export function App() {
     if (rightTabId === id) {
       setRightTabId(nextTabs[1]?.id || nextTabs[0].id)
     }
-  }
+  }, [tabs, activeTabId, leftTabId, rightTabId])
 
   // Node Toggle in Virtual Tree for a target tab
-  const handleToggleNodeForTab = (targetTabId: string, node: VirtualTreeNode) => {
+  const handleToggleNodeForTab = useCallback((targetTabId: string, node: VirtualTreeNode) => {
     const targetTab = tabs.find((t) => t.id === targetTabId)
     if (!targetTab) return
     parserWorkerRef.current?.postMessage({
@@ -537,10 +582,10 @@ export function App() {
         isFiltered: targetTab.isFiltered,
       },
     })
-  }
+  }, [tabs])
 
   // Tree Expand Level
-  const handleExpandLevelForTab = (targetTabId: string, level: number) => {
+  const handleExpandLevelForTab = useCallback((targetTabId: string, level: number) => {
     const targetTab = tabs.find((t) => t.id === targetTabId)
     if (!targetTab) return
     parserWorkerRef.current?.postMessage({
@@ -551,10 +596,10 @@ export function App() {
         isFiltered: targetTab.isFiltered,
       },
     })
-  }
+  }, [tabs])
 
   // Expand / Collapse All
-  const handleCollapseAllForTab = (targetTabId: string) => {
+  const handleCollapseAllForTab = useCallback((targetTabId: string) => {
     const targetTab = tabs.find((t) => t.id === targetTabId)
     if (!targetTab) return
     parserWorkerRef.current?.postMessage({
@@ -564,14 +609,14 @@ export function App() {
         isFiltered: targetTab.isFiltered,
       },
     })
-  }
+  }, [tabs])
 
-  const handleExpandAllForTab = (targetTabId: string) => {
+  const handleExpandAllForTab = useCallback((targetTabId: string) => {
     handleExpandLevelForTab(targetTabId, 5)
-  }
+  }, [handleExpandLevelForTab])
 
   // JSONPath Execute
-  const handleExecuteJsonPathForTab = (targetTabId: string, pathQuery: string) => {
+  const handleExecuteJsonPathForTab = useCallback((targetTabId: string, pathQuery: string) => {
     setTabs((prev) =>
       prev.map((t) => (t.id === targetTabId ? { ...t, isLoading: true, jsonPathQuery: pathQuery } : t))
     )
@@ -582,10 +627,10 @@ export function App() {
         path: pathQuery,
       },
     })
-  }
+  }, [])
 
   // Table array selection
-  const handleSelectTableArrayKeyForTab = (targetTabId: string, arrayKey: string) => {
+  const handleSelectTableArrayKeyForTab = useCallback((targetTabId: string, arrayKey: string) => {
     const targetTab = tabs.find((t) => t.id === targetTabId)
     if (!targetTab) return
     parserWorkerRef.current?.postMessage({
@@ -596,19 +641,19 @@ export function App() {
         isFiltered: targetTab.isFiltered,
       },
     })
-  }
+  }, [tabs])
 
   // Editor content changed
-  const handleEditorChangeForTab = (targetTabId: string, newText: string) => {
+  const handleEditorChangeForTab = useCallback((targetTabId: string, newText: string) => {
     setTabs((prev) =>
       prev.map((t) =>
         t.id === targetTabId ? { ...t, rawText: newText, isDirty: true } : t
       )
     )
-  }
+  }, [])
 
   // Sync editor changes back to tree on view switch
-  const handleChangeViewModeForTab = (targetTabId: string, mode: ViewMode) => {
+  const handleChangeViewModeForTab = useCallback((targetTabId: string, mode: ViewMode) => {
     const targetTab = tabs.find((t) => t.id === targetTabId)
     if (!targetTab) return
 
@@ -619,7 +664,30 @@ export function App() {
     setTabs((prev) =>
       prev.map((t) => (t.id === targetTabId ? { ...t, viewMode: mode } : t))
     )
-  }
+  }, [tabs, parseTabContent])
+
+  // Search & Filter Callbacks
+  const handleSearchChangeForTab = useCallback((targetTabId: string, q: string) => {
+    setTabs((prev) =>
+      prev.map((t) => (t.id === targetTabId ? { ...t, searchQuery: q } : t))
+    )
+  }, [])
+
+  const handleSearchOptionsChangeForTab = useCallback((targetTabId: string, opts: SearchOptions) => {
+    setTabs((prev) =>
+      prev.map((t) => (t.id === targetTabId ? { ...t, searchOptions: opts } : t))
+    )
+  }, [])
+
+  const handleJsonPathChangeForTab = useCallback((targetTabId: string, p: string) => {
+    setTabs((prev) =>
+      prev.map((t) => (t.id === targetTabId ? { ...t, jsonPathQuery: p } : t))
+    )
+  }, [])
+
+  const handleResetJsonPathForTab = useCallback((targetTabId: string) => {
+    handleExecuteJsonPathForTab(targetTabId, '')
+  }, [handleExecuteJsonPathForTab])
 
   // Keyboard Shortcuts
   useEffect(() => {
@@ -654,7 +722,7 @@ export function App() {
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [activeTab, tabs, activeTabId, isSplitView])
+  }, [activeTab, handleCloseTab, handleOpenFile, handleToggleSplitView, handleChangeViewModeForTab, activeTabId])
 
   return (
     <div className="flex flex-col h-screen w-screen bg-white dark:bg-[#18181b] text-gray-900 dark:text-gray-200 overflow-hidden font-sans transition-colors">
@@ -699,27 +767,16 @@ export function App() {
                   onExpandLevel={(lvl) => handleExpandLevelForTab(leftTab.id, lvl)}
                   onCollapseAll={() => handleCollapseAllForTab(leftTab.id)}
                   onExpandAll={() => handleExpandAllForTab(leftTab.id)}
-                  onSearchChange={(q) =>
-                    setTabs((prev) =>
-                      prev.map((t) => (t.id === leftTab.id ? { ...t, searchQuery: q } : t))
-                    )
-                  }
-                  onSearchOptionsChange={(opts) =>
-                    setTabs((prev) =>
-                      prev.map((t) => (t.id === leftTab.id ? { ...t, searchOptions: opts } : t))
-                    )
-                  }
-                  onJsonPathChange={(p) =>
-                    setTabs((prev) =>
-                      prev.map((t) => (t.id === leftTab.id ? { ...t, jsonPathQuery: p } : t))
-                    )
-                  }
+                  onSearchChange={(q) => handleSearchChangeForTab(leftTab.id, q)}
+                  onSearchOptionsChange={(opts) => handleSearchOptionsChangeForTab(leftTab.id, opts)}
+                  onJsonPathChange={(p) => handleJsonPathChangeForTab(leftTab.id, p)}
                   onExecuteJsonPath={(p) => handleExecuteJsonPathForTab(leftTab.id, p)}
-                  onResetJsonPath={() => handleExecuteJsonPathForTab(leftTab.id, '')}
+                  onResetJsonPath={() => handleResetJsonPathForTab(leftTab.id)}
                   onFilterPath={(path) => handleExecuteJsonPathForTab(leftTab.id, path)}
                   onEditorChange={(text) => handleEditorChangeForTab(leftTab.id, text)}
                   onFormat={() => parseTabContent(leftTab.id, leftTab.rawText, leftTab.isJsonL)}
                   onSelectTableArrayKey={(key) => handleSelectTableArrayKeyForTab(leftTab.id, key)}
+                  onRequestDiff={handleRequestDiff}
                 />
               )}
             </div>
@@ -746,27 +803,16 @@ export function App() {
                   onExpandLevel={(lvl) => handleExpandLevelForTab(rightTab.id, lvl)}
                   onCollapseAll={() => handleCollapseAllForTab(rightTab.id)}
                   onExpandAll={() => handleExpandAllForTab(rightTab.id)}
-                  onSearchChange={(q) =>
-                    setTabs((prev) =>
-                      prev.map((t) => (t.id === rightTab.id ? { ...t, searchQuery: q } : t))
-                    )
-                  }
-                  onSearchOptionsChange={(opts) =>
-                    setTabs((prev) =>
-                      prev.map((t) => (t.id === rightTab.id ? { ...t, searchOptions: opts } : t))
-                    )
-                  }
-                  onJsonPathChange={(p) =>
-                    setTabs((prev) =>
-                      prev.map((t) => (t.id === rightTab.id ? { ...t, jsonPathQuery: p } : t))
-                    )
-                  }
+                  onSearchChange={(q) => handleSearchChangeForTab(rightTab.id, q)}
+                  onSearchOptionsChange={(opts) => handleSearchOptionsChangeForTab(rightTab.id, opts)}
+                  onJsonPathChange={(p) => handleJsonPathChangeForTab(rightTab.id, p)}
                   onExecuteJsonPath={(p) => handleExecuteJsonPathForTab(rightTab.id, p)}
-                  onResetJsonPath={() => handleExecuteJsonPathForTab(rightTab.id, '')}
+                  onResetJsonPath={() => handleResetJsonPathForTab(rightTab.id)}
                   onFilterPath={(path) => handleExecuteJsonPathForTab(rightTab.id, path)}
                   onEditorChange={(text) => handleEditorChangeForTab(rightTab.id, text)}
                   onFormat={() => parseTabContent(rightTab.id, rightTab.rawText, rightTab.isJsonL)}
                   onSelectTableArrayKey={(key) => handleSelectTableArrayKeyForTab(rightTab.id, key)}
+                  onRequestDiff={handleRequestDiff}
                 />
               )}
             </div>
@@ -786,27 +832,16 @@ export function App() {
               onExpandLevel={(lvl) => handleExpandLevelForTab(activeTab.id, lvl)}
               onCollapseAll={() => handleCollapseAllForTab(activeTab.id)}
               onExpandAll={() => handleExpandAllForTab(activeTab.id)}
-              onSearchChange={(q) =>
-                setTabs((prev) =>
-                  prev.map((t) => (t.id === activeTab.id ? { ...t, searchQuery: q } : t))
-                )
-              }
-              onSearchOptionsChange={(opts) =>
-                setTabs((prev) =>
-                  prev.map((t) => (t.id === activeTab.id ? { ...t, searchOptions: opts } : t))
-                )
-              }
-              onJsonPathChange={(p) =>
-                setTabs((prev) =>
-                  prev.map((t) => (t.id === activeTab.id ? { ...t, jsonPathQuery: p } : t))
-                )
-              }
+              onSearchChange={(q) => handleSearchChangeForTab(activeTab.id, q)}
+              onSearchOptionsChange={(opts) => handleSearchOptionsChangeForTab(activeTab.id, opts)}
+              onJsonPathChange={(p) => handleJsonPathChangeForTab(activeTab.id, p)}
               onExecuteJsonPath={(p) => handleExecuteJsonPathForTab(activeTab.id, p)}
-              onResetJsonPath={() => handleExecuteJsonPathForTab(activeTab.id, '')}
+              onResetJsonPath={() => handleResetJsonPathForTab(activeTab.id)}
               onFilterPath={(path) => handleExecuteJsonPathForTab(activeTab.id, path)}
               onEditorChange={(text) => handleEditorChangeForTab(activeTab.id, text)}
               onFormat={() => parseTabContent(activeTab.id, activeTab.rawText, activeTab.isJsonL)}
               onSelectTableArrayKey={(key) => handleSelectTableArrayKeyForTab(activeTab.id, key)}
+              onRequestDiff={handleRequestDiff}
             />
           )
         )}
@@ -879,4 +914,5 @@ export function App() {
     </div>
   )
 }
+
 export default App

@@ -49,6 +49,13 @@ export interface CandidateArray {
   count: number
 }
 
+export interface DiffStats {
+  added: number
+  removed: number
+  modified: number
+  unchanged: number
+}
+
 export interface TabItem {
   id: string
   title: string
@@ -72,6 +79,10 @@ export interface TabItem {
   parseProgress: number // 0 - 100
   error?: string
   isDirty?: boolean
+  diffResults?: DiffResult[]
+  diffStats?: DiffStats
+  diffTruncated?: boolean
+  isDiffLoading?: boolean
 }
 
 export interface SearchOptions {

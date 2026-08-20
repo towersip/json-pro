@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from 'react'
+import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import {
   ArrowUpDown,
@@ -21,7 +21,7 @@ interface JsonTableViewProps {
   onSelectArrayKey?: (key: string) => void
 }
 
-export const JsonTableView: React.FC<JsonTableViewProps> = ({
+export const JsonTableViewComponent: React.FC<JsonTableViewProps> = ({
   candidateArrays,
   rows,
   columns,
@@ -30,24 +30,33 @@ export const JsonTableView: React.FC<JsonTableViewProps> = ({
   const [selectedArrayKey, setSelectedArrayKey] = useState<string>(candidateArrays[0]?.key || 'root')
   const [sortCol, setSortCol] = useState<string | null>(null)
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc')
-  const [tableFilter, setTableFilter] = useState<string>('')
+  const [tableFilterInput, setTableFilterInput] = useState<string>('')
+  const [debouncedTableFilter, setDebouncedTableFilter] = useState<string>('')
   const [hiddenCols, setHiddenCols] = useState<Set<string>>(new Set())
   const [showColMenu, setShowColMenu] = useState(false)
   const [selectedRowData, setSelectedRowData] = useState<any | null>(null)
   const [copiedNotification, setCopiedNotification] = useState(false)
 
+  // 150ms debounce for table search input
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedTableFilter(tableFilterInput)
+    }, 150)
+    return () => clearTimeout(timer)
+  }, [tableFilterInput])
+
   // Filtered and Sorted rows
   const processedRows = useMemo(() => {
-    let list = [...rows]
+    let list = rows
 
-    // Text filtering
-    if (tableFilter.trim()) {
-      const q = tableFilter.toLowerCase()
+    // Text filtering with debounced query
+    const q = debouncedTableFilter.trim().toLowerCase()
+    if (q) {
       list = list.filter((item) => {
         if (item === null || item === undefined) return false
         if (typeof item === 'object') {
           return Object.values(item).some((val) =>
-            String(val).toLowerCase().includes(q)
+            val !== null && val !== undefined && String(val).toLowerCase().includes(q)
           )
         }
         return String(item).toLowerCase().includes(q)
@@ -56,7 +65,7 @@ export const JsonTableView: React.FC<JsonTableViewProps> = ({
 
     // Column sorting
     if (sortCol) {
-      list.sort((a, b) => {
+      list = [...list].sort((a, b) => {
         const valA = a && typeof a === 'object' ? a[sortCol] : a
         const valB = b && typeof b === 'object' ? b[sortCol] : b
 
@@ -70,7 +79,7 @@ export const JsonTableView: React.FC<JsonTableViewProps> = ({
     }
 
     return list
-  }, [rows, tableFilter, sortCol, sortDir])
+  }, [rows, debouncedTableFilter, sortCol, sortDir])
 
   const visibleColumns = useMemo(() => {
     return columns.filter((c) => !hiddenCols.has(c))
@@ -86,18 +95,17 @@ export const JsonTableView: React.FC<JsonTableViewProps> = ({
   })
 
   // Handle Sort
-  const handleSort = (col: string) => {
-    if (sortCol === col) {
-      if (sortDir === 'asc') setSortDir('desc')
-      else {
-        setSortCol(null)
+  const handleSort = useCallback((col: string) => {
+    setSortCol((prevCol) => {
+      if (prevCol === col) {
+        setSortDir((prevDir) => (prevDir === 'asc' ? 'desc' : 'asc'))
+        return col
+      } else {
         setSortDir('asc')
+        return col
       }
-    } else {
-      setSortCol(col)
-      setSortDir('asc')
-    }
-  }
+    })
+  }, [])
 
   // Handle Export CSV
   const handleExportCsv = async () => {
@@ -147,8 +155,8 @@ export const JsonTableView: React.FC<JsonTableViewProps> = ({
             <Search className="absolute left-2.5 top-2 w-3.5 h-3.5 text-gray-400 pointer-events-none" />
             <input
               type="text"
-              value={tableFilter}
-              onChange={(e) => setTableFilter(e.target.value)}
+              value={tableFilterInput}
+              onChange={(e) => setTableFilterInput(e.target.value)}
               placeholder="表格内快速过滤..."
               className="w-full h-7 pl-8 pr-3 text-xs bg-white dark:bg-[#18181b] text-gray-800 dark:text-gray-200 rounded-md border border-gray-300 dark:border-[#383840] focus:outline-none focus:border-blue-500 shadow-xs"
             />
@@ -362,3 +370,5 @@ export const JsonTableView: React.FC<JsonTableViewProps> = ({
     </div>
   )
 }
+
+export const JsonTableView = React.memo(JsonTableViewComponent)

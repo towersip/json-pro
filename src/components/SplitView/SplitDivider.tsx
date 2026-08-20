@@ -6,7 +6,7 @@ interface SplitDividerProps {
   onReset: () => void
 }
 
-export const SplitDivider: React.FC<SplitDividerProps> = ({ onResize, onReset }) => {
+export const SplitDividerComponent: React.FC<SplitDividerProps> = ({ onResize, onReset }) => {
   const [isDragging, setIsDragging] = useState(false)
 
   const handleMouseDown = useCallback((e: React.MouseEvent) => {
@@ -54,3 +54,5 @@ export const SplitDivider: React.FC<SplitDividerProps> = ({ onResize, onReset })
     </div>
   )
 }
+
+export const SplitDivider = React.memo(SplitDividerComponent)

@@ -1,4 +1,4 @@
-import React, { useRef, useState, useMemo } from 'react'
+import React, { useRef, useState, useMemo, useCallback } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import {
   ChevronRight,
@@ -20,7 +20,7 @@ interface VirtualJsonTreeProps {
   searchQuery?: string
 }
 
-export const VirtualJsonTree: React.FC<VirtualJsonTreeProps> = ({
+export const VirtualJsonTreeComponent: React.FC<VirtualJsonTreeProps> = ({
   nodes,
   onToggleNode,
   onFilterPath,
@@ -41,22 +41,35 @@ export const VirtualJsonTree: React.FC<VirtualJsonTreeProps> = ({
   })
 
   // Copy helper
-  const handleCopy = (text: string, path: string, action: string, e: React.MouseEvent) => {
+  const handleCopy = useCallback((text: string, path: string, action: string, e: React.MouseEvent) => {
     e.stopPropagation()
     navigator.clipboard.writeText(text)
     setCopiedType({ path, action })
     setTimeout(() => setCopiedType(null), 1800)
-  }
+  }, [])
 
-  // Highlight search text
-  const renderHighlightedText = (text: string, query?: string) => {
-    if (!query || !text) return text
+  // Pre-compiled Search Regex for high-performance highlight without repeated RegExp allocation in render loop
+  const searchRegex = useMemo(() => {
+    if (!searchQuery || !searchQuery.trim()) return null
     try {
-      const parts = text.split(new RegExp(`(${query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi'))
+      const escaped = searchQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      return new RegExp(`(${escaped})`, 'gi')
+    } catch {
+      return null
+    }
+  }, [searchQuery])
+
+  // Highlight search text with precompiled regex
+  const renderHighlightedText = (text: string) => {
+    if (!searchRegex || !text) return text
+    try {
+      const parts = text.split(searchRegex)
+      if (parts.length <= 1) return text
+      const lowerQuery = searchQuery!.toLowerCase()
       return (
         <>
           {parts.map((part, i) =>
-            part.toLowerCase() === query.toLowerCase() ? (
+            part.toLowerCase() === lowerQuery ? (
               <mark key={i} className="bg-amber-400/40 dark:bg-amber-500/40 text-amber-900 dark:text-amber-200 rounded px-0.5 font-semibold">
                 {part}
               </mark>
@@ -195,7 +208,7 @@ export const VirtualJsonTree: React.FC<VirtualJsonTreeProps> = ({
                         : 'text-blue-700 dark:text-[#9cdcfe]'
                     }`}
                   >
-                    {renderHighlightedText(String(node.key), searchQuery)}
+                    {renderHighlightedText(String(node.key))}
                   </span>
                   <span className="text-gray-400 dark:text-gray-500">:</span>
                 </div>
@@ -209,12 +222,12 @@ export const VirtualJsonTree: React.FC<VirtualJsonTreeProps> = ({
                 <div className="ml-2 truncate flex-1 text-gray-700 dark:text-gray-300">
                   {node.type === 'string' && (
                     <span className="text-amber-800 dark:text-[#ce9178]">
-                      {renderHighlightedText(node.rawStringPreview || '', searchQuery)}
+                      {renderHighlightedText(node.rawStringPreview || '')}
                     </span>
                   )}
                   {node.type === 'number' && (
                     <span className="text-emerald-700 dark:text-[#b5cea8]">
-                      {renderHighlightedText(String(node.value), searchQuery)}
+                      {renderHighlightedText(String(node.value))}
                     </span>
                   )}
                   {node.type === 'boolean' && (
@@ -341,3 +354,5 @@ export const VirtualJsonTree: React.FC<VirtualJsonTreeProps> = ({
     </div>
   )
 }
+
+export const VirtualJsonTree = React.memo(VirtualJsonTreeComponent)

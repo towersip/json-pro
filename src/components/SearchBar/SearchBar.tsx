@@ -40,7 +40,7 @@ const JSONPATH_PRESETS = [
   { label: '提取所有 ID 字段', path: '$..id' },
 ]
 
-export const SearchBar: React.FC<SearchBarProps> = ({
+export const SearchBarComponent: React.FC<SearchBarProps> = ({
   searchQuery,
   searchOptions,
   jsonPathQuery,
@@ -299,3 +299,6 @@ export const SearchBar: React.FC<SearchBarProps> = ({
     </div>
   )
 }
+
+export const SearchBar = React.memo(SearchBarComponent)
+

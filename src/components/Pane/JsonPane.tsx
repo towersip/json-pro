@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { Suspense } from 'react'
 import {
   Layers,
   Table as TableIcon,
@@ -7,8 +7,6 @@ import {
   GitCompare,
   FileJson,
   X,
-  Maximize2,
-  Minimize2,
   AlertCircle,
   Loader2
 } from 'lucide-react'
@@ -16,10 +14,17 @@ import { TabItem, ViewMode, SearchOptions, VirtualTreeNode } from '../../types'
 import { SearchBar } from '../SearchBar/SearchBar'
 import { VirtualJsonTree } from '../TreeView/VirtualJsonTree'
 import { JsonTableView } from '../TableView/JsonTableView'
-import { MonacoJsonEditor } from '../EditorView/MonacoJsonEditor'
 import { JsonStatsView } from '../StatsView/JsonStatsView'
-import { JsonDiffView } from '../DiffView/JsonDiffView'
 import { formatFileSize } from '../../services/fileService'
+
+// Code splitting / Lazy Loading for heavy components
+const MonacoJsonEditor = React.lazy(() =>
+  import('../EditorView/MonacoJsonEditor').then((m) => ({ default: m.MonacoJsonEditor }))
+)
+
+const JsonDiffView = React.lazy(() =>
+  import('../DiffView/JsonDiffView').then((m) => ({ default: m.JsonDiffView }))
+)
 
 interface JsonPaneProps {
   tab: TabItem
@@ -43,9 +48,10 @@ interface JsonPaneProps {
   onEditorChange: (text: string) => void
   onFormat: () => void
   onSelectTableArrayKey: (key: string) => void
+  onRequestDiff?: (baseTabId: string, targetTabId: string, manualRightJson?: string) => void
 }
 
-export const JsonPane: React.FC<JsonPaneProps> = ({
+export const JsonPaneComponent: React.FC<JsonPaneProps> = ({
   tab,
   allTabs,
   isSplitView,
@@ -67,6 +73,7 @@ export const JsonPane: React.FC<JsonPaneProps> = ({
   onEditorChange,
   onFormat,
   onSelectTableArrayKey,
+  onRequestDiff,
 }) => {
   return (
     <div className="flex-1 flex flex-col h-full overflow-hidden bg-white dark:bg-[#18181b] relative select-none">
@@ -162,6 +169,22 @@ export const JsonPane: React.FC<JsonPaneProps> = ({
               >
                 <BarChart3 className="w-3 h-3" />
               </button>
+
+              <button
+                onClick={() => onChangeViewMode('diff')}
+                style={{
+                  backgroundColor: tab.viewMode === 'diff' ? 'var(--accent-primary)' : undefined,
+                  color: tab.viewMode === 'diff' ? '#ffffff' : undefined,
+                }}
+                className={`px-2 py-0.5 rounded text-[11px] font-medium transition-colors ${
+                  tab.viewMode === 'diff'
+                    ? 'shadow-xs'
+                    : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200'
+                }`}
+                title="差异比对"
+              >
+                <GitCompare className="w-3 h-3" />
+              </button>
             </div>
 
             {onCloseSplit && (
@@ -251,13 +274,22 @@ export const JsonPane: React.FC<JsonPaneProps> = ({
           )}
 
           {tab.viewMode === 'editor' && (
-            <MonacoJsonEditor
-              value={tab.rawText}
-              onChange={onEditorChange}
-              onFormat={onFormat}
-              fileSize={tab.fileSize}
-              theme={theme}
-            />
+            <Suspense
+              fallback={
+                <div className="flex items-center justify-center h-full text-gray-400 text-xs space-x-2">
+                  <Loader2 className="w-4 h-4 animate-spin text-blue-500" />
+                  <span>正在按需载入 Monaco 源码编辑器...</span>
+                </div>
+              }
+            >
+              <MonacoJsonEditor
+                value={tab.rawText}
+                onChange={onEditorChange}
+                onFormat={onFormat}
+                fileSize={tab.fileSize}
+                theme={theme}
+              />
+            </Suspense>
           )}
 
           {tab.viewMode === 'stats' && tab.stats && (
@@ -268,13 +300,29 @@ export const JsonPane: React.FC<JsonPaneProps> = ({
           )}
 
           {tab.viewMode === 'diff' && (
-            <JsonDiffView
-              currentTab={tab}
-              allTabs={allTabs}
-            />
+            <Suspense
+              fallback={
+                <div className="flex items-center justify-center h-full text-gray-400 text-xs space-x-2">
+                  <Loader2 className="w-4 h-4 animate-spin text-blue-500" />
+                  <span>正在载入 Diff 比对模块...</span>
+                </div>
+              }
+            >
+              <JsonDiffView
+                currentTab={tab}
+                allTabs={allTabs}
+                onRequestDiff={onRequestDiff}
+                diffResults={tab.diffResults}
+                diffStats={tab.diffStats}
+                diffTruncated={tab.diffTruncated}
+                isDiffLoading={tab.isDiffLoading}
+              />
+            </Suspense>
           )}
         </div>
       </div>
     </div>
   )
 }
+
+export const JsonPane = React.memo(JsonPaneComponent)

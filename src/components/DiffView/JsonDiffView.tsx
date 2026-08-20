@@ -1,66 +1,71 @@
-import React, { useState, useMemo } from 'react'
+import React, { useState, useMemo, useRef, useEffect } from 'react'
+import { useVirtualizer } from '@tanstack/react-virtual'
 import {
   GitCompare,
   Plus,
   Minus,
-  RotateCcw,
-  Upload,
-  Layers,
-  FileJson,
   CheckCircle2,
-  AlertCircle
+  AlertCircle,
+  Loader2,
+  Copy,
+  Check
 } from 'lucide-react'
-import { TabItem, DiffResult } from '../../types'
-import { computeJsonDiff } from '../../services/diffService'
+import { TabItem, DiffResult, DiffStats } from '../../types'
 
 interface JsonDiffViewProps {
   currentTab: TabItem
   allTabs: TabItem[]
+  onRequestDiff?: (baseTabId: string, targetTabId: string, manualRightJson?: string) => void
+  diffResults?: DiffResult[]
+  diffStats?: DiffStats
+  diffTruncated?: boolean
+  isDiffLoading?: boolean
 }
 
-export const JsonDiffView: React.FC<JsonDiffViewProps> = ({ currentTab, allTabs }) => {
+export const JsonDiffViewComponent: React.FC<JsonDiffViewProps> = ({
+  currentTab,
+  allTabs,
+  onRequestDiff,
+  diffResults = [],
+  diffStats = { added: 0, removed: 0, modified: 0, unchanged: 0 },
+  diffTruncated = false,
+  isDiffLoading = false,
+}) => {
   const [selectedTargetTabId, setSelectedTargetTabId] = useState<string>('')
   const [manualRightJson, setManualRightJson] = useState<string>('')
   const [diffMode, setDiffMode] = useState<'tab' | 'manual'>('tab')
   const [onlyShowDifferences, setOnlyShowDifferences] = useState<boolean>(true)
+  const [copiedIdx, setCopiedIdx] = useState<number | null>(null)
+
+  const parentRef = useRef<HTMLDivElement>(null)
 
   // Other tabs available for comparison
   const otherTabs = useMemo(() => {
     return allTabs.filter((t) => t.id !== currentTab.id)
   }, [allTabs, currentTab.id])
 
-  const baseParsedData = useMemo(() => {
-    try {
-      return currentTab.rawText ? JSON.parse(currentTab.rawText) : null
-    } catch {
-      return null
+  // Automatically select the first other tab on mount if not set
+  useEffect(() => {
+    if (!selectedTargetTabId && otherTabs.length > 0) {
+      setSelectedTargetTabId(otherTabs[0].id)
     }
-  }, [currentTab.rawText])
+  }, [otherTabs, selectedTargetTabId])
 
-  // Target JSON object to compare against
-  const targetParsedData = useMemo(() => {
-    if (diffMode === 'tab') {
-      const found = otherTabs.find((t) => t.id === selectedTargetTabId) || otherTabs[0]
-      if (!found?.rawText) return null
-      try {
-        return JSON.parse(found.rawText)
-      } catch {
-        return null
-      }
-    } else {
-      try {
-        return manualRightJson.trim() ? JSON.parse(manualRightJson) : null
-      } catch {
-        return null
+  // Request diff whenever mode, targetTabId, or manual text changes
+  useEffect(() => {
+    if (onRequestDiff) {
+      if (diffMode === 'tab') {
+        const targetId = selectedTargetTabId || otherTabs[0]?.id
+        if (targetId) {
+          onRequestDiff(currentTab.id, targetId, undefined)
+        }
+      } else {
+        if (manualRightJson.trim()) {
+          onRequestDiff(currentTab.id, '', manualRightJson)
+        }
       }
     }
-  }, [diffMode, otherTabs, selectedTargetTabId, manualRightJson])
-
-  // Compute diff
-  const diffResults = useMemo(() => {
-    if (!baseParsedData || !targetParsedData) return []
-    return computeJsonDiff(baseParsedData, targetParsedData)
-  }, [baseParsedData, targetParsedData])
+  }, [currentTab.id, selectedTargetTabId, diffMode, manualRightJson, onRequestDiff, otherTabs])
 
   // Filtered diff results
   const displayedDiffs = useMemo(() => {
@@ -68,20 +73,20 @@ export const JsonDiffView: React.FC<JsonDiffViewProps> = ({ currentTab, allTabs 
     return diffResults.filter((d) => d.type !== 'unchanged')
   }, [diffResults, onlyShowDifferences])
 
-  // Stats
-  const stats = useMemo(() => {
-    let added = 0
-    let removed = 0
-    let modified = 0
-    let unchanged = 0
-    for (const d of diffResults) {
-      if (d.type === 'added') added++
-      else if (d.type === 'removed') removed++
-      else if (d.type === 'modified') modified++
-      else if (d.type === 'unchanged') unchanged++
-    }
-    return { added, removed, modified, unchanged }
-  }, [diffResults])
+  // TanStack Virtualizer for high-performance diff list
+  const rowVirtualizer = useVirtualizer({
+    count: displayedDiffs.length,
+    getScrollElement: () => parentRef.current,
+    estimateSize: () => 38,
+    overscan: 25,
+  })
+
+  const handleCopyPath = (path: string, idx: number, e: React.MouseEvent) => {
+    e.stopPropagation()
+    navigator.clipboard.writeText(path)
+    setCopiedIdx(idx)
+    setTimeout(() => setCopiedIdx(null), 1500)
+  }
 
   return (
     <div className="flex flex-col h-full bg-white dark:bg-[#18181b] overflow-hidden text-xs transition-colors">
@@ -150,41 +155,51 @@ export const JsonDiffView: React.FC<JsonDiffViewProps> = ({ currentTab, allTabs 
 
           <div className="flex items-center space-x-2 font-mono">
             <span className="px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-              +{stats.added} 新增
+              +{diffStats.added} 新增
             </span>
             <span className="px-2 py-0.5 rounded bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20">
-              -{stats.removed} 删除
+              -{diffStats.removed} 删除
             </span>
             <span className="px-2 py-0.5 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
-              ~{stats.modified} 修改
+              ~{diffStats.modified} 修改
             </span>
           </div>
         </div>
       </div>
 
       {/* Manual Paste Panel (if selected) */}
-      {diffMode === 'manual' && !targetParsedData && (
-        <div className="p-4 bg-gray-50 dark:bg-[#202024] border-b border-gray-200 dark:border-[#2d2d32]">
-          <div className="text-xs text-gray-600 dark:text-gray-400 mb-2 font-medium">
+      {diffMode === 'manual' && (
+        <div className="p-3 bg-gray-50 dark:bg-[#202024] border-b border-gray-200 dark:border-[#2d2d32]">
+          <div className="text-xs text-gray-600 dark:text-gray-400 mb-1.5 font-medium">
             粘贴待比对的目标 JSON 文本：
           </div>
           <textarea
             value={manualRightJson}
             onChange={(e) => setManualRightJson(e.target.value)}
             placeholder='{"example": "paste target json here"}'
-            className="w-full h-24 p-2 bg-white dark:bg-[#18181b] border border-gray-300 dark:border-[#383840] rounded font-mono text-xs text-gray-900 dark:text-gray-200 focus:outline-none focus:border-blue-500 shadow-xs"
+            className="w-full h-20 p-2 bg-white dark:bg-[#18181b] border border-gray-300 dark:border-[#383840] rounded font-mono text-xs text-gray-900 dark:text-gray-200 focus:outline-none focus:border-blue-500 shadow-xs"
           />
         </div>
       )}
 
+      {/* Truncated notice */}
+      {diffTruncated && (
+        <div className="bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200 dark:border-amber-800/40 px-3 py-1 flex items-center justify-between text-amber-800 dark:text-amber-300 text-[11px]">
+          <span>提示：差异项超过 20,000 条，已自动截断以保持极致 60fps 浏览性能。</span>
+        </div>
+      )}
+
       {/* Main Diff Content Display */}
-      {!targetParsedData ? (
+      {isDiffLoading ? (
+        <div className="flex-1 flex flex-col items-center justify-center text-gray-400 dark:text-gray-500 space-y-2 select-none">
+          <Loader2 className="w-8 h-8 text-blue-500 animate-spin" />
+          <p className="text-xs">Worker 正在高速计算差异对比...</p>
+        </div>
+      ) : diffMode === 'tab' && otherTabs.length === 0 ? (
         <div className="flex-1 flex flex-col items-center justify-center text-gray-400 dark:text-gray-500 space-y-3 select-none">
           <GitCompare className="w-12 h-12 text-gray-300 dark:text-gray-600" />
           <p className="text-sm">
-            {diffMode === 'tab' && otherTabs.length === 0
-              ? '请先新建或打开另一个标签页以进行双向比对，或切换至“粘贴对比”模式。'
-              : '请输入或选择有效的比对目标。'}
+            请先新建或打开另一个标签页以进行双向比对，或切换至“粘贴对比”模式。
           </p>
         </div>
       ) : displayedDiffs.length === 0 ? (
@@ -193,9 +208,22 @@ export const JsonDiffView: React.FC<JsonDiffViewProps> = ({ currentTab, allTabs 
           <p className="text-sm font-medium">两份 JSON 完全一致，未检测到任何差异</p>
         </div>
       ) : (
-        <div className="flex-1 overflow-auto p-3 custom-scrollbar font-mono">
-          <div className="space-y-1">
-            {displayedDiffs.map((diff, idx) => {
+        /* Virtualized Diff Rows */
+        <div
+          ref={parentRef}
+          className="flex-1 overflow-auto p-2 custom-scrollbar font-mono text-xs select-text"
+        >
+          <div
+            style={{
+              height: `${rowVirtualizer.getTotalSize()}px`,
+              width: '100%',
+              position: 'relative',
+            }}
+          >
+            {rowVirtualizer.getVirtualItems().map((virtualRow) => {
+              const diff = displayedDiffs[virtualRow.index]
+              if (!diff) return null
+
               const isAdded = diff.type === 'added'
               const isRemoved = diff.type === 'removed'
               const isModified = diff.type === 'modified'
@@ -205,55 +233,76 @@ export const JsonDiffView: React.FC<JsonDiffViewProps> = ({ currentTab, allTabs 
               let prefix = ' '
 
               if (isAdded) {
-                rowBg = 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800/40 text-emerald-900 dark:text-emerald-300'
+                rowBg = 'bg-emerald-50/80 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800/40 text-emerald-900 dark:text-emerald-300'
                 badgeColor = 'text-emerald-600 dark:text-emerald-400'
                 prefix = '+'
               } else if (isRemoved) {
-                rowBg = 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800/40 text-rose-900 dark:text-rose-300'
+                rowBg = 'bg-rose-50/80 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800/40 text-rose-900 dark:text-rose-300'
                 badgeColor = 'text-rose-600 dark:text-rose-400'
                 prefix = '-'
               } else if (isModified) {
-                rowBg = 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800/40 text-amber-900 dark:text-amber-300'
+                rowBg = 'bg-amber-50/80 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800/40 text-amber-900 dark:text-amber-300'
                 badgeColor = 'text-amber-600 dark:text-amber-400'
                 prefix = '~'
               }
 
               return (
                 <div
-                  key={idx}
-                  style={{ marginLeft: `${diff.depth * 14}px` }}
-                  className={`flex items-start px-3 py-1.5 rounded border border-transparent ${rowBg}`}
+                  key={virtualRow.index}
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    width: '100%',
+                    transform: `translateY(${virtualRow.start}px)`,
+                    paddingLeft: `${Math.min(diff.depth * 12, 120)}px`,
+                  }}
+                  className="pr-2 group"
                 >
-                  <span className={`w-4 font-bold flex-shrink-0 ${badgeColor}`}>
-                    {prefix}
-                  </span>
-                  <span className="text-gray-500 dark:text-gray-400 font-semibold mr-2 flex-shrink-0">
-                    {diff.path}
-                  </span>
+                  <div
+                    className={`flex items-start px-2.5 py-1.5 rounded border border-transparent ${rowBg} transition-colors`}
+                  >
+                    <span className={`w-4 font-bold flex-shrink-0 ${badgeColor}`}>
+                      {prefix}
+                    </span>
 
-                  <div className="flex-1 break-all flex flex-col gap-0.5">
-                    {isModified ? (
-                      <>
-                        <div className="text-rose-600 dark:text-rose-400/80 line-through">
-                          - {JSON.stringify(diff.leftVal)}
+                    <button
+                      onClick={(e) => handleCopyPath(diff.path, virtualRow.index, e)}
+                      title="点击复制 JSONPath"
+                      className="text-gray-500 hover:text-blue-600 dark:text-gray-400 dark:hover:text-blue-300 font-semibold mr-2 flex-shrink-0 flex items-center space-x-1"
+                    >
+                      <span>{diff.path}</span>
+                      {copiedIdx === virtualRow.index ? (
+                        <Check className="w-2.5 h-2.5 text-emerald-500" />
+                      ) : (
+                        <Copy className="w-2.5 h-2.5 opacity-0 group-hover:opacity-100 transition-opacity" />
+                      )}
+                    </button>
+
+                    <div className="flex-1 break-all flex flex-col gap-0.5 min-w-0">
+                      {isModified ? (
+                        <>
+                          <div className="text-rose-600 dark:text-rose-400/80 line-through">
+                            - {typeof diff.leftVal === 'object' ? JSON.stringify(diff.leftVal) : String(diff.leftVal)}
+                          </div>
+                          <div className="text-emerald-700 dark:text-emerald-400 font-medium">
+                            + {typeof diff.rightVal === 'object' ? JSON.stringify(diff.rightVal) : String(diff.rightVal)}
+                          </div>
+                        </>
+                      ) : isRemoved ? (
+                        <div className="text-rose-600 dark:text-rose-400">
+                          {typeof diff.leftVal === 'object' ? JSON.stringify(diff.leftVal) : String(diff.leftVal)}
                         </div>
-                        <div className="text-emerald-700 dark:text-emerald-400 font-medium">
-                          + {JSON.stringify(diff.rightVal)}
+                      ) : isAdded ? (
+                        <div className="text-emerald-700 dark:text-emerald-400">
+                          {typeof diff.rightVal === 'object' ? JSON.stringify(diff.rightVal) : String(diff.rightVal)}
                         </div>
-                      </>
-                    ) : isRemoved ? (
-                      <div className="text-rose-600 dark:text-rose-400">
-                        {JSON.stringify(diff.leftVal)}
-                      </div>
-                    ) : isAdded ? (
-                      <div className="text-emerald-700 dark:text-emerald-400">
-                        {JSON.stringify(diff.rightVal)}
-                      </div>
-                    ) : (
-                      <div className="text-gray-600 dark:text-gray-400">
-                        {JSON.stringify(diff.leftVal)}
-                      </div>
-                    )}
+                      ) : (
+                        <div className="text-gray-600 dark:text-gray-400">
+                          {typeof diff.leftVal === 'object' ? JSON.stringify(diff.leftVal) : String(diff.leftVal)}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
               )
@@ -264,3 +313,5 @@ export const JsonDiffView: React.FC<JsonDiffViewProps> = ({ currentTab, allTabs 
     </div>
   )
 }
+
+export const JsonDiffView = React.memo(JsonDiffViewComponent)

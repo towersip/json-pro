@@ -41,7 +41,7 @@ interface HeaderProps {
   onToggleSplitView?: () => void
 }
 
-export const Header: React.FC<HeaderProps> = ({
+export const HeaderComponent: React.FC<HeaderProps> = ({
   tabs,
   activeTabId,
   theme,
@@ -399,3 +399,6 @@ export const Header: React.FC<HeaderProps> = ({
     </header>
   )
 }
+
+export const Header = React.memo(HeaderComponent)
+
