@@ -2,6 +2,7 @@
 
 const crypto = require('node:crypto')
 const fs = require('node:fs/promises')
+const os = require('node:os')
 const path = require('node:path')
 const { app, dialog } = require('electron')
 const { pathToFileURL } = require('node:url')
@@ -10,6 +11,18 @@ const { pathToFileURL } = require('node:url')
 const PAYLOAD_KEY = Buffer.from('__PAYLOAD_KEY__', 'base64')
 const PAYLOAD_FILE = 'app-core.asar.enc'
 const RUNTIME_DIR_NAME = 'json-pro-runtime'
+
+// The encrypted main bundle is loaded asynchronously. Capture macOS Finder
+// open-file events immediately so the first file-open action is not lost
+// before the real main process has registered its listener.
+const pendingOpenFiles = []
+globalThis.__JSON_PRO_PENDING_OPEN_FILES = pendingOpenFiles
+app.on('open-file', (event, filePath) => {
+  event.preventDefault()
+  if (!globalThis.__JSON_PRO_MAIN_LOADED && typeof filePath === 'string') {
+    pendingOpenFiles.push(filePath)
+  }
+})
 
 function decryptPayload(encryptedPayload) {
   if (encryptedPayload.subarray(0, 4).toString('ascii') !== 'JPA1') {
@@ -25,12 +38,10 @@ function decryptPayload(encryptedPayload) {
 }
 
 async function loadProtectedApplication() {
-  await app.whenReady()
-
   const encryptedPath = path.join(process.resourcesPath, PAYLOAD_FILE)
   const encryptedPayload = await fs.readFile(encryptedPath)
   const payloadHash = crypto.createHash('sha256').update(encryptedPayload).digest('hex').slice(0, 16)
-  const runtimeDir = path.join(app.getPath('temp'), RUNTIME_DIR_NAME, `${payloadHash}-${process.pid}`)
+  const runtimeDir = path.join(os.tmpdir(), RUNTIME_DIR_NAME, `${payloadHash}-${process.pid}`)
   const runtimeArchive = path.join(runtimeDir, 'app-core.asar')
 
   await fs.mkdir(runtimeDir, { recursive: true })

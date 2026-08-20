@@ -21,6 +21,10 @@ const url = process.env.VITE_DEV_SERVER_URL
 // State: whether renderer has finished mounting and is ready to receive IPC events
 let isRendererReady = false
 let pendingOpenFiles: string[] = []
+const bootstrapGlobals = globalThis as typeof globalThis & {
+  __JSON_PRO_PENDING_OPEN_FILES?: string[]
+  __JSON_PRO_MAIN_LOADED?: boolean
+}
 
 function isSupportedDataFile(filePath: string): boolean {
   if (!filePath || typeof filePath !== 'string') return false
@@ -49,6 +53,12 @@ const startupFiles = extractFilesFromArgv(process.argv)
 if (startupFiles.length > 0) {
   pendingOpenFiles.push(...startupFiles)
 }
+
+if (bootstrapGlobals.__JSON_PRO_PENDING_OPEN_FILES?.length) {
+  pendingOpenFiles.push(...bootstrapGlobals.__JSON_PRO_PENDING_OPEN_FILES)
+  bootstrapGlobals.__JSON_PRO_PENDING_OPEN_FILES.length = 0
+}
+bootstrapGlobals.__JSON_PRO_MAIN_LOADED = true
 
 // Single instance lock for Windows/Linux
 const gotTheLock = app.requestSingleInstanceLock()
