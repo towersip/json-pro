@@ -79,18 +79,18 @@ export const HeaderComponent: React.FC<HeaderProps> = ({
               /* Electron 原生模式：纯透明占位，由 macOS 系统原生渲染红绿灯，避免重叠重影 */
               <div className="w-[74px] flex-shrink-0" />
             ) : (
-              /* Web 浏览器预览模式：渲染模拟 macOS 三色圆点 */
+              /* Web 浏览器预览模式：渲染极简无彩色的灰色圆点 */
               <div className="w-20 flex-shrink-0 flex items-center pl-2 space-x-2 select-none py-1">
                 <div
-                  className="w-3 h-3 rounded-full bg-[#ff5f56] border border-[#e0443e]/70 shadow-xs cursor-pointer hover:opacity-80 transition-all"
+                  className="w-3 h-3 rounded-full bg-gray-400/40 dark:bg-[#48484e] hover:bg-gray-500/60 dark:hover:bg-[#5e5e66] transition-colors cursor-pointer"
                   title="关闭"
                 />
                 <div
-                  className="w-3 h-3 rounded-full bg-[#ffbd2e] border border-[#dea123]/70 shadow-xs cursor-pointer hover:opacity-80 transition-all"
+                  className="w-3 h-3 rounded-full bg-gray-400/40 dark:bg-[#48484e] hover:bg-gray-500/60 dark:hover:bg-[#5e5e66] transition-colors cursor-pointer"
                   title="最小化"
                 />
                 <div
-                  className="w-3 h-3 rounded-full bg-[#27c93f] border border-[#1aab29]/70 shadow-xs cursor-pointer hover:opacity-80 transition-all"
+                  className="w-3 h-3 rounded-full bg-gray-400/40 dark:bg-[#48484e] hover:bg-gray-500/60 dark:hover:bg-[#5e5e66] transition-colors cursor-pointer"
                   title="全屏/分屏"
                 />
               </div>
