@@ -2,6 +2,8 @@ import { JSONPath } from 'jsonpath-plus'
 import { JsonStats, JsonValueType, VirtualTreeNode, DiffResult } from '../types'
 
 const ARRAY_CHUNK_SIZE = 500 // Group large arrays into chunks of 500
+const MAX_SEARCH_MATCHES = 10000
+const MAX_SEARCH_EXPANDED_CHUNKS = 64
 
 // In-Worker Data Store (Keeps giant objects in worker thread to avoid structuredClone overhead)
 const dataStore = new Map<string, any>()
@@ -20,6 +22,13 @@ function getType(val: any): JsonValueType {
 function truncateString(str: string, maxLen = 120): string {
   if (str.length <= maxLen) return str
   return str.slice(0, maxLen) + '...'
+}
+
+function getObjectPath(currentPath: string, key: string): string {
+  if (/^[A-Za-z_$][\w$]*$/.test(key)) {
+    return currentPath === '$' ? `$.${key}` : `${currentPath}.${key}`
+  }
+  return `${currentPath}[${JSON.stringify(key)}]`
 }
 
 /**
@@ -134,6 +143,11 @@ function getTableDataSlice(data: any, arrayKey: string, limit = 5000): { rows: a
     targetArr = Array.isArray(data) ? data : []
   } else if (data && typeof data === 'object' && Array.isArray(data[arrayKey])) {
     targetArr = data[arrayKey]
+  } else if (Array.isArray(data)) {
+    // JSONPath results are arrays even when the selected top-level array key
+    // no longer exists on the filtered value. Treat the result itself as the
+    // table source so filtering does not unexpectedly blank the table.
+    targetArr = data
   }
 
   const rows = targetArr.slice(0, limit)
@@ -147,6 +161,153 @@ function getTableDataSlice(data: any, arrayKey: string, limit = 5000): { rows: a
   if (colSet.size === 0) colSet.add('value')
 
   return { rows, columns: Array.from(colSet) }
+}
+
+function exportDataToCsv(data: any): string {
+  const rows = Array.isArray(data) ? data : data === undefined ? [] : [data]
+  if (rows.length === 0) return ''
+
+  const objectHeaders = Array.from(
+    new Set(
+      rows.reduce((acc: string[], item: any) => {
+        if (item && typeof item === 'object' && !Array.isArray(item)) {
+          return acc.concat(Object.keys(item))
+        }
+        return acc
+      }, [])
+    )
+  )
+  const headers = objectHeaders.length > 0 ? objectHeaders : ['value']
+  const escapeCell = (value: unknown) => {
+    if (value === undefined || value === null) return '""'
+    const text = typeof value === 'object' ? JSON.stringify(value) : String(value)
+    return `"${text.replace(/"/g, '""')}"`
+  }
+
+  return [
+    headers.map(escapeCell).join(','),
+    ...rows.map((item) =>
+      headers
+        .map((header) => {
+          const value = header === 'value' && (item === null || typeof item !== 'object') ? item : item?.[header]
+          return escapeCell(value)
+        })
+        .join(',')
+    ),
+  ].join('\r\n')
+}
+
+function buildSearchResult(
+  data: any,
+  query: string,
+  options: { caseSensitive: boolean; isRegex: boolean; searchKeys: boolean; searchValues: boolean },
+  tabId: string
+): { flatNodes: VirtualTreeNode[]; matchCount: number; error?: string } {
+  const normalizedQuery = query.trim()
+  if (!normalizedQuery) {
+    const paths = expandedPathsStore.get(tabId)
+    return { flatNodes: buildFlatNodes(data, paths || new Set(['$']), 0), matchCount: 0 }
+  }
+
+  let matcher: (value: string) => boolean
+  try {
+    const expression = options.isRegex
+      ? new RegExp(normalizedQuery, options.caseSensitive ? '' : 'i')
+      : new RegExp(normalizedQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), options.caseSensitive ? '' : 'i')
+    matcher = (value: string) => expression.test(value)
+  } catch {
+    return { flatNodes: [], matchCount: 0, error: '正则表达式无效' }
+  }
+
+  const matches = new Map<string, 'key' | 'value'>()
+  const expandedPaths = new Set<string>(['$'])
+  const expandedChunks = new Set<string>()
+  const stack: Array<{ value: any; path: string; key: string | number; ancestors: string[] }> = [
+    { value: data, path: '$', key: 'root', ancestors: [] },
+  ]
+  let matchCount = 0
+
+  const recordMatch = (path: string, matchType: 'key' | 'value', ancestors: string[]) => {
+    if (matches.has(path)) return
+    matches.set(path, matchType)
+    matchCount++
+    for (const ancestor of ancestors) {
+      expandedPaths.add(ancestor)
+    }
+    if (matchCount <= MAX_SEARCH_MATCHES) {
+      for (const ancestor of ancestors) {
+        const chunkStart = ancestor.match(/\[(\d+)\.\.\d+\]$/)
+        if (chunkStart) expandedChunks.add(ancestor)
+      }
+    }
+  }
+
+  while (stack.length > 0 && matchCount < MAX_SEARCH_MATCHES) {
+    const current = stack.pop()!
+    const isContainer = current.value !== null && typeof current.value === 'object'
+    const keyMatches = current.path !== '$' && options.searchKeys && matcher(String(current.key))
+    const valueMatches = !isContainer && options.searchValues && matcher(String(current.value))
+
+    if (keyMatches || valueMatches) {
+      recordMatch(current.path, keyMatches ? 'key' : 'value', [
+        ...current.ancestors,
+        ...(isContainer ? [current.path] : []),
+      ])
+    }
+
+    if (!isContainer) continue
+
+    if (Array.isArray(current.value)) {
+      const childAncestors = [...current.ancestors, current.path]
+      const chunked = current.value.length > ARRAY_CHUNK_SIZE
+      for (let i = current.value.length - 1; i >= 0; i--) {
+        const chunkPath = chunked
+          ? `${current.path}[${Math.floor(i / ARRAY_CHUNK_SIZE) * ARRAY_CHUNK_SIZE}..${Math.min(
+              Math.floor(i / ARRAY_CHUNK_SIZE) * ARRAY_CHUNK_SIZE + ARRAY_CHUNK_SIZE,
+              current.value.length
+            ) - 1}]`
+          : null
+        stack.push({
+          value: current.value[i],
+          path: `${current.path}[${i}]`,
+          key: i,
+          ancestors: chunkPath ? [...childAncestors, chunkPath] : childAncestors,
+        })
+      }
+    } else {
+      const entries = Object.entries(current.value)
+      for (let i = entries.length - 1; i >= 0; i--) {
+        const [key, value] = entries[i]
+        stack.push({
+          value,
+          path: getObjectPath(current.path, key),
+          key,
+          ancestors: [...current.ancestors, current.path],
+        })
+      }
+    }
+  }
+
+  // Expanding every matching chunk would materialize up to 500 rows per
+  // chunk. Keep the search result bounded while still reporting all matches.
+  let expandedChunkCount = 0
+  for (const chunkPath of expandedChunks) {
+    if (expandedChunkCount >= MAX_SEARCH_EXPANDED_CHUNKS) {
+      expandedPaths.delete(chunkPath)
+      continue
+    }
+    expandedPaths.add(chunkPath)
+    expandedChunkCount++
+  }
+
+  expandedPathsStore.set(tabId, expandedPaths)
+
+  const flatNodes = buildFlatNodes(data, expandedPaths, 0).map((node) => {
+    const matchType = matches.get(node.path)
+    return matchType ? { ...node, isMatched: true, matchType } : node
+  })
+
+  return { flatNodes, matchCount }
 }
 
 /**
@@ -260,7 +421,7 @@ export function buildFlatNodes(
         const keys = Object.keys(data)
         for (let i = 0; i < keys.length; i++) {
           const k = keys[i]
-          const itemPath = currentPath === '$' ? `$.${k}` : `${currentPath}.${k}`
+          const itemPath = getObjectPath(currentPath, k)
           walk(data[k], itemPath, k, depth + 1, node.id)
         }
       }
@@ -269,6 +430,49 @@ export function buildFlatNodes(
 
   walk(rootData, '$', 'root', 0, null)
   return flatNodes
+}
+
+function collectExpandedPaths(rootData: any, maxDepth: number): Set<string> {
+  const paths = new Set<string>(['$'])
+  const stack: Array<{ value: any; path: string; depth: number }> = [
+    { value: rootData, path: '$', depth: 0 },
+  ]
+
+  while (stack.length > 0) {
+    const current = stack.pop()!
+    if (
+      current.depth >= maxDepth ||
+      current.value === null ||
+      typeof current.value !== 'object'
+    ) {
+      continue
+    }
+
+    if (Array.isArray(current.value)) {
+      // Large arrays stay represented by collapsed chunks. Expanding all
+      // 500-item chunks would defeat the virtual tree's memory guard.
+      if (current.value.length > ARRAY_CHUNK_SIZE) continue
+      for (let i = current.value.length - 1; i >= 0; i--) {
+        if (current.value[i] !== null && typeof current.value[i] === 'object') {
+          const path = `${current.path}[${i}]`
+          paths.add(path)
+          stack.push({ value: current.value[i], path, depth: current.depth + 1 })
+        }
+      }
+    } else {
+      const entries = Object.entries(current.value)
+      for (let i = entries.length - 1; i >= 0; i--) {
+        const [key, value] = entries[i]
+        if (value !== null && typeof value === 'object') {
+          const path = getObjectPath(current.path, key)
+          paths.add(path)
+          stack.push({ value, path, depth: current.depth + 1 })
+        }
+      }
+    }
+  }
+
+  return paths
 }
 
 /**
@@ -368,7 +572,7 @@ function computeJsonDiffInternal(left: any, right: any, maxDifferences = 10000):
           isTruncated = true
           break
         }
-        const itemPath = currentPath === '$' ? `$.${k}` : `${currentPath}.${k}`
+        const itemPath = getObjectPath(currentPath, k)
         compare(l[k], r[k], itemPath, depth + 1)
       }
     }
@@ -417,11 +621,11 @@ self.onmessage = async (e: MessageEvent) => {
   const { type, payload } = e.data
 
   if (type === 'PARSE_RAW') {
-    const { tabId, rawText, isJsonL, fileSize } = payload
+    const { tabId, rawText, isJsonL, fileSize, requestId } = payload
     const startTime = performance.now()
 
     try {
-      self.postMessage({ type: 'PROGRESS', tabId, progress: 25, message: '解析 JSON 语法中...' })
+      self.postMessage({ type: 'PROGRESS', tabId, requestId, progress: 25, message: '解析 JSON 语法中...' })
       await new Promise((r) => setTimeout(r, 10))
 
       let parsedData: any
@@ -433,19 +637,20 @@ self.onmessage = async (e: MessageEvent) => {
 
       // Store parsed data inside Worker memory
       dataStore.set(tabId, parsedData)
+      filteredDataStore.delete(tabId)
       expandedPathsStore.set(tabId, new Set(['$']))
 
-      self.postMessage({ type: 'PROGRESS', tabId, progress: 65, message: '构建统计特征与指标...' })
+      self.postMessage({ type: 'PROGRESS', tabId, requestId, progress: 65, message: '构建统计特征与指标...' })
       await new Promise((r) => setTimeout(r, 10))
 
       const parseTimeMs = Math.round(performance.now() - startTime)
-      const stats = computeStatsFast(parsedData, parseTimeMs, fileSize || rawText.length)
+      const stats = computeStatsFast(parsedData, parseTimeMs, fileSize ?? rawText.length)
 
-      self.postMessage({ type: 'PROGRESS', tabId, progress: 90, message: '生成首屏虚拟树节点...' })
+      self.postMessage({ type: 'PROGRESS', tabId, requestId, progress: 90, message: '生成首屏虚拟树节点...' })
       await new Promise((r) => setTimeout(r, 10))
 
       // Only expand root ($), top-level children stay collapsed by default
-      const flatNodes = buildFlatNodes(parsedData, new Set(['$']), 0)
+      const flatNodes = buildFlatNodes(parsedData, expandedPathsStore.get(tabId) || new Set(['$']), 0)
       const candidateArrays = extractCandidateArrays(parsedData)
       const initialTable = getTableDataSlice(parsedData, candidateArrays[0]?.key || 'root')
 
@@ -453,6 +658,7 @@ self.onmessage = async (e: MessageEvent) => {
       self.postMessage({
         type: 'PARSE_SUCCESS',
         tabId,
+        requestId,
         payload: {
           stats,
           flatNodes,
@@ -464,6 +670,7 @@ self.onmessage = async (e: MessageEvent) => {
       self.postMessage({
         type: 'PARSE_ERROR',
         tabId,
+        requestId,
         payload: {
           error: err?.message || 'JSON 解析失败，请检查文件格式',
         },
@@ -476,7 +683,7 @@ self.onmessage = async (e: MessageEvent) => {
     filteredDataStore.delete(tabId)
     expandedPathsStore.delete(tabId)
   } else if (type === 'TOGGLE_NODE') {
-    const { tabId, path, isFiltered } = payload
+    const { tabId, path, isFiltered, requestId } = payload
     try {
       const pathsSet = expandedPathsStore.get(tabId) || new Set(['$'])
       if (pathsSet.has(path)) {
@@ -492,29 +699,33 @@ self.onmessage = async (e: MessageEvent) => {
         self.postMessage({
           type: 'TREE_REBUILT',
           tabId,
+          requestId,
           payload: { flatNodes },
         })
       }
     } catch (err: any) {
-      self.postMessage({ type: 'ERROR', tabId, payload: { error: err?.message } })
+      self.postMessage({ type: 'ERROR', tabId, requestId, payload: { error: err?.message } })
     }
   } else if (type === 'EXPAND_LEVEL') {
-    const { tabId, level, isFiltered } = payload
+    const { tabId, level, isFiltered, requestId } = payload
     try {
       const targetData = isFiltered ? filteredDataStore.get(tabId) : dataStore.get(tabId)
       if (targetData !== undefined) {
-        const flatNodes = buildFlatNodes(targetData, new Set(['$']), level)
+        const pathsSet = collectExpandedPaths(targetData, Math.max(0, level))
+        expandedPathsStore.set(tabId, pathsSet)
+        const flatNodes = buildFlatNodes(targetData, pathsSet, 0)
         self.postMessage({
           type: 'TREE_REBUILT',
           tabId,
+          requestId,
           payload: { flatNodes },
         })
       }
     } catch (err: any) {
-      self.postMessage({ type: 'ERROR', tabId, payload: { error: err?.message } })
+      self.postMessage({ type: 'ERROR', tabId, requestId, payload: { error: err?.message } })
     }
   } else if (type === 'COLLAPSE_ALL') {
-    const { tabId, isFiltered } = payload
+    const { tabId, isFiltered, requestId } = payload
     try {
       const pathsSet = new Set(['$'])
       expandedPathsStore.set(tabId, pathsSet)
@@ -524,25 +735,63 @@ self.onmessage = async (e: MessageEvent) => {
         self.postMessage({
           type: 'TREE_REBUILT',
           tabId,
+          requestId,
           payload: { flatNodes },
         })
       }
     } catch (err: any) {
-      self.postMessage({ type: 'ERROR', tabId, payload: { error: err?.message } })
+      self.postMessage({ type: 'ERROR', tabId, requestId, payload: { error: err?.message } })
+    }
+  } else if (type === 'SEARCH') {
+    const { tabId, query, options, requestId } = payload
+    try {
+      const rootData = dataStore.get(tabId)
+      if (rootData === undefined) return
+
+      const result = buildSearchResult(rootData, query, options, tabId)
+      if (result.error) {
+        self.postMessage({
+          type: 'SEARCH_ERROR',
+          tabId,
+          requestId,
+          payload: { error: result.error },
+        })
+        return
+      }
+
+      self.postMessage({
+        type: 'SEARCH_RESULT',
+        tabId,
+        requestId,
+        payload: {
+          flatNodes: result.flatNodes,
+          matchCount: result.matchCount,
+        },
+      })
+    } catch (err: any) {
+      self.postMessage({
+        type: 'SEARCH_ERROR',
+        tabId,
+        requestId,
+        payload: { error: err?.message || '搜索过程中发生错误' },
+      })
     }
   } else if (type === 'EXECUTE_JSONPATH') {
-    const { tabId, path } = payload
+    const { tabId, path, requestId } = payload
     const startTime = performance.now()
     try {
       const rootData = dataStore.get(tabId)
-      if (!rootData) return
+      if (rootData === undefined) return
 
       if (!path || path.trim() === '' || path.trim() === '$') {
         filteredDataStore.delete(tabId)
-        const flatNodes = buildFlatNodes(rootData, new Set(['$']), 0)
+        const pathsSet = new Set(['$'])
+        expandedPathsStore.set(tabId, pathsSet)
+        const flatNodes = buildFlatNodes(rootData, pathsSet, 0)
         self.postMessage({
           type: 'JSONPATH_SUCCESS',
           tabId,
+          requestId,
           payload: {
             flatNodes,
             matchCount: Array.isArray(rootData) ? rootData.length : 1,
@@ -559,6 +808,7 @@ self.onmessage = async (e: MessageEvent) => {
       })
 
       filteredDataStore.set(tabId, result)
+      expandedPathsStore.set(tabId, new Set(['$']))
       const matchCount = Array.isArray(result) ? result.length : result !== undefined ? 1 : 0
       const flatNodes = buildFlatNodes(result, new Set(['$']), 0)
       const timeMs = Math.round(performance.now() - startTime)
@@ -566,6 +816,7 @@ self.onmessage = async (e: MessageEvent) => {
       self.postMessage({
         type: 'JSONPATH_SUCCESS',
         tabId,
+        requestId,
         payload: {
           flatNodes,
           matchCount,
@@ -577,25 +828,28 @@ self.onmessage = async (e: MessageEvent) => {
       self.postMessage({
         type: 'JSONPATH_ERROR',
         tabId,
+        requestId,
         payload: { error: err?.message || 'JSONPath 查询错误', path },
       })
     }
   } else if (type === 'COMPUTE_DIFF') {
     // Heavy diff calculation offloaded to Web Worker
-    const { baseTabId, targetTabId, manualRightJson } = payload
+    const { baseTabId, targetTabId, manualRightJson, requestId } = payload
     try {
       const baseData = dataStore.get(baseTabId)
-      let targetData: any = null
+      let targetData: any = undefined
 
       if (targetTabId) {
         targetData = dataStore.get(targetTabId)
-      } else if (manualRightJson) {
-        targetData = JSON.parse(manualRightJson)
+      } else if (manualRightJson !== undefined) {
+        targetData = manualRightJson.trim() ? JSON.parse(manualRightJson) : undefined
       }
 
-      if (baseData === undefined || targetData === null) {
+      if (baseData === undefined || targetData === undefined) {
         self.postMessage({
           type: 'DIFF_RESULT',
+          baseTabId,
+          requestId,
           payload: {
             diffResults: [],
             stats: { added: 0, removed: 0, modified: 0, unchanged: 0 },
@@ -621,6 +875,8 @@ self.onmessage = async (e: MessageEvent) => {
 
       self.postMessage({
         type: 'DIFF_RESULT',
+        baseTabId,
+        requestId,
         payload: {
           diffResults,
           stats: { added, removed, modified, unchanged },
@@ -630,26 +886,38 @@ self.onmessage = async (e: MessageEvent) => {
     } catch (err: any) {
       self.postMessage({
         type: 'DIFF_ERROR',
+        baseTabId,
+        requestId,
         payload: { error: err?.message || '比对过程中发生错误' },
       })
     }
   } else if (type === 'GET_TABLE_SLICE') {
-    const { tabId, arrayKey, isFiltered } = payload
+    const { tabId, arrayKey, isFiltered, requestId } = payload
     const targetData = isFiltered ? filteredDataStore.get(tabId) : dataStore.get(tabId)
     if (targetData !== undefined) {
       const tableData = getTableDataSlice(targetData, arrayKey)
       self.postMessage({
         type: 'TABLE_SLICE_RESULT',
         tabId,
+        requestId,
         payload: tableData,
       })
     }
   } else if (type === 'EXPORT_CONTENT') {
-    const { tabId, format, isFiltered } = payload
+    const { tabId, format, isFiltered, requestId } = payload
     try {
-      const targetData = isFiltered ? (filteredDataStore.get(tabId) ?? dataStore.get(tabId)) : dataStore.get(tabId)
+      const targetData = isFiltered
+        ? filteredDataStore.has(tabId)
+          ? filteredDataStore.get(tabId)
+          : dataStore.get(tabId)
+        : dataStore.get(tabId)
       let content = ''
-      if (format === 'minified') {
+      if (targetData === undefined) {
+        throw new Error('当前标签页尚未完成解析')
+      }
+      if (format === 'csv') {
+        content = exportDataToCsv(targetData)
+      } else if (format === 'minified') {
         content = JSON.stringify(targetData)
       } else if (format === 'jsonl') {
         if (Array.isArray(targetData)) {
@@ -663,10 +931,11 @@ self.onmessage = async (e: MessageEvent) => {
       self.postMessage({
         type: 'EXPORT_CONTENT_RESULT',
         tabId,
+        requestId,
         payload: { content },
       })
     } catch (err: any) {
-      self.postMessage({ type: 'ERROR', tabId, payload: { error: err?.message } })
+      self.postMessage({ type: 'EXPORT_CONTENT_ERROR', tabId, requestId, payload: { error: err?.message } })
     }
   }
 }

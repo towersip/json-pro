@@ -1,4 +1,4 @@
-import React, { useRef, useState, useMemo, useCallback } from 'react'
+import React, { useRef, useState, useMemo, useCallback, useEffect } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import {
   ChevronRight,
@@ -9,7 +9,7 @@ import {
   Filter,
   Layers
 } from 'lucide-react'
-import { VirtualTreeNode } from '../../types'
+import { SearchOptions, VirtualTreeNode } from '../../types'
 import { TypeBadge } from '../Common/TypeBadge'
 
 interface VirtualJsonTreeProps {
@@ -18,6 +18,7 @@ interface VirtualJsonTreeProps {
   onFilterPath?: (path: string) => void
   selectedPath?: string
   searchQuery?: string
+  searchOptions?: SearchOptions
 }
 
 export const VirtualJsonTreeComponent: React.FC<VirtualJsonTreeProps> = ({
@@ -26,6 +27,12 @@ export const VirtualJsonTreeComponent: React.FC<VirtualJsonTreeProps> = ({
   onFilterPath,
   selectedPath,
   searchQuery,
+  searchOptions = {
+    caseSensitive: false,
+    isRegex: false,
+    searchKeys: true,
+    searchValues: true,
+  },
 }) => {
   const parentRef = useRef<HTMLDivElement>(null)
   const [hoveredPath, setHoveredPath] = useState<string | null>(null)
@@ -40,6 +47,12 @@ export const VirtualJsonTreeComponent: React.FC<VirtualJsonTreeProps> = ({
     overscan: 20,
   })
 
+  useEffect(() => {
+    if (!selectedPath) return
+    const index = nodes.findIndex((node) => node.path === selectedPath)
+    if (index >= 0) rowVirtualizer.scrollToIndex(index, { align: 'center' })
+  }, [nodes, rowVirtualizer, selectedPath])
+
   // Copy helper
   const handleCopy = useCallback((text: string, path: string, action: string, e: React.MouseEvent) => {
     e.stopPropagation()
@@ -52,24 +65,25 @@ export const VirtualJsonTreeComponent: React.FC<VirtualJsonTreeProps> = ({
   const searchRegex = useMemo(() => {
     if (!searchQuery || !searchQuery.trim()) return null
     try {
-      const escaped = searchQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-      return new RegExp(`(${escaped})`, 'gi')
+      const pattern = searchOptions.isRegex
+        ? searchQuery
+        : searchQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      return new RegExp(`(${pattern})`, searchOptions.caseSensitive ? 'g' : 'gi')
     } catch {
       return null
     }
-  }, [searchQuery])
+  }, [searchQuery, searchOptions.caseSensitive, searchOptions.isRegex])
 
   // Highlight search text with precompiled regex
-  const renderHighlightedText = (text: string) => {
-    if (!searchRegex || !text) return text
+  const renderHighlightedText = (text: string, shouldHighlight = true) => {
+    if (!shouldHighlight || !searchRegex || !text) return text
     try {
       const parts = text.split(searchRegex)
       if (parts.length <= 1) return text
-      const lowerQuery = searchQuery!.toLowerCase()
       return (
         <>
           {parts.map((part, i) =>
-            part.toLowerCase() === lowerQuery ? (
+            i % 2 === 1 ? (
               <mark key={i} className="bg-amber-400/40 dark:bg-amber-500/40 text-amber-900 dark:text-amber-200 rounded px-0.5 font-semibold">
                 {part}
               </mark>
@@ -88,18 +102,20 @@ export const VirtualJsonTreeComponent: React.FC<VirtualJsonTreeProps> = ({
   const breadcrumbSegments = useMemo(() => {
     const p = hoveredPath || activeBreadcrumbPath || '$'
     if (p === '$') return [{ label: '$ (Root)', path: '$' }]
-    const parts = p.split(/(\.|\[|\])/).filter((x) => x && x !== '.')
     const segments: { label: string; path: string }[] = [{ label: '$', path: '$' }]
     let accumulated = '$'
-    for (const part of parts) {
-      if (part === '[' || part === ']') continue
-      if (!isNaN(Number(part))) {
-        accumulated += `[${part}]`
-        segments.push({ label: `[${part}]`, path: accumulated })
-      } else {
-        accumulated += accumulated === '$' ? `.${part}` : `.${part}`
-        segments.push({ label: part, path: accumulated })
-      }
+    const tokenPattern = /\.([A-Za-z_$][\w$]*)|\[(\d+)(?:\.\.(\d+))?\]|\[(?:"((?:\\.|[^"])*)"|'((?:\\.|[^'])*)')\]/g
+    for (const match of p.matchAll(tokenPattern)) {
+      const token = match[0]
+      const label = match[1]
+        ? match[1]
+        : match[2] !== undefined
+        ? match[3] !== undefined
+          ? `[${match[2]}..${match[3]}]`
+          : `[${match[2]}]`
+        : match[4] ?? match[5] ?? token
+      accumulated += token
+      segments.push({ label, path: accumulated })
     }
     return segments
   }, [hoveredPath, activeBreadcrumbPath])
@@ -208,7 +224,7 @@ export const VirtualJsonTreeComponent: React.FC<VirtualJsonTreeProps> = ({
                         : 'text-blue-700 dark:text-[#9cdcfe]'
                     }`}
                   >
-                    {renderHighlightedText(String(node.key))}
+                    {renderHighlightedText(String(node.key), node.matchType === 'key')}
                   </span>
                   <span className="text-gray-400 dark:text-gray-500">:</span>
                 </div>
@@ -222,17 +238,17 @@ export const VirtualJsonTreeComponent: React.FC<VirtualJsonTreeProps> = ({
                 <div className="ml-2 truncate flex-1 text-gray-700 dark:text-gray-300">
                   {node.type === 'string' && (
                     <span className="text-amber-800 dark:text-[#ce9178]">
-                      {renderHighlightedText(node.rawStringPreview || '')}
+                      {renderHighlightedText(node.rawStringPreview || '', node.matchType === 'value')}
                     </span>
                   )}
                   {node.type === 'number' && (
                     <span className="text-emerald-700 dark:text-[#b5cea8]">
-                      {renderHighlightedText(String(node.value))}
+                      {renderHighlightedText(String(node.value), node.matchType === 'value')}
                     </span>
                   )}
                   {node.type === 'boolean' && (
                     <span className="text-sky-700 dark:text-[#569cd6] font-semibold">
-                      {String(node.value)}
+                      {renderHighlightedText(String(node.value), node.matchType === 'value')}
                     </span>
                   )}
                   {node.type === 'null' && (
@@ -316,9 +332,7 @@ export const VirtualJsonTreeComponent: React.FC<VirtualJsonTreeProps> = ({
               <button
                 onClick={() => {
                   setActiveBreadcrumbPath(seg.path)
-                  if (onFilterPath && seg.path !== '$') {
-                    onFilterPath(seg.path)
-                  }
+                  if (onFilterPath) onFilterPath(seg.path)
                 }}
                 className="hover:text-blue-600 dark:hover:text-blue-400 hover:underline px-1 py-0.5 rounded transition-colors"
               >

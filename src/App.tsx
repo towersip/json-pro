@@ -7,9 +7,16 @@ import { GenerateSampleModal } from './components/Modals/GenerateSampleModal'
 import { ExportModal } from './components/Modals/ExportModal'
 import { AboutModal } from './components/Modals/AboutModal'
 import { TabItem, ViewMode, SearchOptions, VirtualTreeNode } from './types'
-import { openFile } from './services/fileService'
+import { getFileName, isJsonLinesFile, openFile } from './services/fileService'
 import { generateSampleJson } from './services/sampleDataService'
 import { useTheme } from './hooks/useTheme'
+
+type ExportFormat = 'formatted' | 'minified' | 'csv' | 'jsonl'
+type ExportScope = 'all' | 'filtered'
+
+function createTabId(): string {
+  return `tab-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+}
 
 export function App() {
   // Theme hook
@@ -17,6 +24,21 @@ export function App() {
 
   // Parser Worker
   const parserWorkerRef = useRef<Worker | null>(null)
+  const requestSequenceRef = useRef(0)
+  const latestRequestRef = useRef(new Map<string, number>())
+  const exportResolversRef = useRef(
+    new Map<number, { resolve: (content: string) => void; reject: (error: Error) => void }>()
+  )
+
+  const createWorkerRequest = useCallback((key: string): number => {
+    const requestId = ++requestSequenceRef.current
+    latestRequestRef.current.set(key, requestId)
+    return requestId
+  }, [])
+
+  const isLatestWorkerRequest = useCallback((key: string, requestId?: number): boolean => {
+    return requestId === undefined || latestRequestRef.current.get(key) === requestId
+  }, [])
 
   // Modals
   const [isSampleModalOpen, setIsSampleModalOpen] = useState(false)
@@ -39,15 +61,17 @@ export function App() {
 
   // Initialize Web Worker
   useEffect(() => {
-    parserWorkerRef.current = new Worker(
+    const worker = new Worker(
       new URL('./workers/jsonParser.worker.ts', import.meta.url),
       { type: 'module' }
     )
+    parserWorkerRef.current = worker
 
-    parserWorkerRef.current.onmessage = (e: MessageEvent) => {
-      const { type, tabId, payload, progress, message } = e.data
+    worker.onmessage = (e: MessageEvent) => {
+      const { type, tabId, baseTabId, requestId, payload, progress, message } = e.data
 
       if (type === 'PROGRESS') {
+        if (!isLatestWorkerRequest(`parse:${tabId}`, requestId)) return
         setTabs((prev) =>
           prev.map((tab) =>
             tab.id === tabId
@@ -56,6 +80,7 @@ export function App() {
           )
         )
       } else if (type === 'PARSE_SUCCESS') {
+        if (!isLatestWorkerRequest(`parse:${tabId}`, requestId)) return
         const { stats, flatNodes, candidateArrays, initialTable } = payload
         setTabs((prev) =>
           prev.map((tab) =>
@@ -71,11 +96,16 @@ export function App() {
                   parseProgress: 100,
                   loadingMessage: undefined,
                   error: undefined,
+                  isDirty: false,
+                  matchCount: undefined,
+                  searchMatchCount: 0,
+                  searchMatchIndex: 0,
                 }
               : tab
           )
         )
       } else if (type === 'TREE_REBUILT') {
+        if (!isLatestWorkerRequest(`tree:${tabId}`, requestId)) return
         const { flatNodes } = payload
         setTabs((prev) =>
           prev.map((tab) =>
@@ -83,6 +113,7 @@ export function App() {
           )
         )
       } else if (type === 'JSONPATH_SUCCESS') {
+        if (!isLatestWorkerRequest(`jsonpath:${tabId}`, requestId)) return
         const { flatNodes, matchCount, path } = payload
         setTabs((prev) =>
           prev.map((tab) =>
@@ -98,6 +129,7 @@ export function App() {
           )
         )
       } else if (type === 'JSONPATH_ERROR') {
+        if (!isLatestWorkerRequest(`jsonpath:${tabId}`, requestId)) return
         setTabs((prev) =>
           prev.map((tab) =>
             tab.id === tabId
@@ -105,11 +137,26 @@ export function App() {
               : tab
           )
         )
+      } else if (type === 'SEARCH_RESULT') {
+        if (!isLatestWorkerRequest(`search:${tabId}`, requestId)) return
+        setTabs((prev) =>
+          prev.map((tab) =>
+            tab.id === tabId
+              ? { ...tab, flatNodes: payload.flatNodes, searchMatchCount: payload.matchCount, searchMatchIndex: 0, error: undefined }
+              : tab
+          )
+        )
+      } else if (type === 'SEARCH_ERROR') {
+        if (!isLatestWorkerRequest(`search:${tabId}`, requestId)) return
+        setTabs((prev) =>
+          prev.map((tab) => (tab.id === tabId ? { ...tab, error: payload.error, searchMatchCount: 0, searchMatchIndex: 0 } : tab))
+        )
       } else if (type === 'DIFF_RESULT') {
+        if (!isLatestWorkerRequest(`diff:${baseTabId}`, requestId)) return
         const { diffResults, stats, truncated } = payload
         setTabs((prev) =>
           prev.map((tab) =>
-            tab.viewMode === 'diff' || tab.id === activeTabId
+            tab.id === baseTabId
               ? {
                   ...tab,
                   diffResults,
@@ -121,14 +168,16 @@ export function App() {
           )
         )
       } else if (type === 'DIFF_ERROR') {
+        if (!isLatestWorkerRequest(`diff:${baseTabId}`, requestId)) return
         setTabs((prev) =>
           prev.map((tab) =>
-            tab.id === activeTabId
+            tab.id === baseTabId
               ? { ...tab, error: payload.error, isDiffLoading: false }
               : tab
           )
         )
       } else if (type === 'TABLE_SLICE_RESULT') {
+        if (!isLatestWorkerRequest(`table:${tabId}`, requestId)) return
         const { rows, columns } = payload
         setTabs((prev) =>
           prev.map((tab) =>
@@ -138,6 +187,7 @@ export function App() {
           )
         )
       } else if (type === 'PARSE_ERROR') {
+        if (!isLatestWorkerRequest(`parse:${tabId}`, requestId)) return
         setTabs((prev) =>
           prev.map((tab) =>
             tab.id === tabId
@@ -150,6 +200,18 @@ export function App() {
               : tab
           )
         )
+      } else if (type === 'EXPORT_CONTENT_RESULT') {
+        const resolver = exportResolversRef.current.get(requestId)
+        if (resolver) {
+          exportResolversRef.current.delete(requestId)
+          resolver.resolve(payload.content)
+        }
+      } else if (type === 'EXPORT_CONTENT_ERROR') {
+        const resolver = exportResolversRef.current.get(requestId)
+        if (resolver) {
+          exportResolversRef.current.delete(requestId)
+          resolver.reject(new Error(payload.error || '导出失败'))
+        }
       }
     }
 
@@ -198,10 +260,12 @@ export function App() {
     setTabs([initialTab])
     setActiveTabId('tab-1')
 
-    parserWorkerRef.current?.postMessage({
+    const requestId = createWorkerRequest('parse:tab-1')
+    worker.postMessage({
       type: 'PARSE_RAW',
       payload: {
         tabId: 'tab-1',
+        requestId,
         rawText: initialText,
         isJsonL: false,
         fileSize: initialText.length,
@@ -209,12 +273,14 @@ export function App() {
     })
 
     return () => {
-      parserWorkerRef.current?.terminate()
+      worker.terminate()
+      if (parserWorkerRef.current === worker) parserWorkerRef.current = null
     }
-  }, [])
+  }, [createWorkerRequest, isLatestWorkerRequest])
 
   // Parse raw text for a tab via Worker
   const parseTabContent = useCallback((tabId: string, rawText: string, isJsonL = false, fileSize?: number) => {
+    const requestId = createWorkerRequest(`parse:${tabId}`)
     setTabs((prev) =>
       prev.map((t) =>
         t.id === tabId
@@ -222,12 +288,23 @@ export function App() {
               ...t,
               rawText,
               isJsonL,
-              fileSize: fileSize || rawText.length,
+              fileSize: fileSize ?? rawText.length,
+              flatNodes: [],
+              candidateArrays: [],
+              tableRows: [],
+              tableColumns: [],
               isLoading: true,
               parseProgress: 15,
               loadingMessage: '正在读取分块并解析...',
               error: undefined,
               isFiltered: false,
+              searchQuery: '',
+              searchMatchIndex: 0,
+              jsonPathQuery: '',
+              matchCount: undefined,
+              diffResults: undefined,
+              diffStats: undefined,
+              diffTruncated: undefined,
             }
           : t
       )
@@ -235,12 +312,13 @@ export function App() {
 
     parserWorkerRef.current?.postMessage({
       type: 'PARSE_RAW',
-      payload: { tabId, rawText, isJsonL, fileSize: fileSize || rawText.length },
+      payload: { tabId, requestId, rawText, isJsonL, fileSize: fileSize ?? rawText.length },
     })
-  }, [])
+  }, [createWorkerRequest])
 
   // Request Diff calculation from Worker
   const handleRequestDiff = useCallback((baseTabId: string, targetTabId: string, manualRightJson?: string) => {
+    const requestId = createWorkerRequest(`diff:${baseTabId}`)
     setTabs((prev) =>
       prev.map((t) => (t.id === baseTabId ? { ...t, isDiffLoading: true } : t))
     )
@@ -250,70 +328,93 @@ export function App() {
         baseTabId,
         targetTabId,
         manualRightJson,
+        requestId,
       },
     })
-  }, [])
+  }, [createWorkerRequest])
+
+  const requestExportContent = useCallback(
+    (tabId: string, format: ExportFormat, scope: ExportScope): Promise<string> => {
+      const requestId = createWorkerRequest(`export:${tabId}`)
+      return new Promise((resolve, reject) => {
+        if (!parserWorkerRef.current) {
+          reject(new Error('解析引擎尚未就绪'))
+          return
+        }
+        exportResolversRef.current.set(requestId, { resolve, reject })
+        parserWorkerRef.current?.postMessage({
+          type: 'EXPORT_CONTENT',
+          payload: {
+            tabId,
+            format,
+            isFiltered: scope === 'filtered',
+            requestId,
+          },
+        })
+      })
+    },
+    [createWorkerRequest]
+  )
 
   // Toggle Split Screen Mode
   const handleToggleSplitView = useCallback(() => {
-    setIsSplitView((prev) => {
-      if (!prev) {
-        if (tabs.length === 1) {
-          const secondText = generateSampleJson('medium')
-          const secondTabId = 'tab-2'
-          const secondTab: TabItem = {
-            id: secondTabId,
-            title: 'products.json',
-            fileSize: secondText.length,
-            rawText: secondText,
-            flatNodes: [],
-            candidateArrays: [],
-            tableRows: [],
-            tableColumns: [],
-            isJsonL: false,
-            viewMode: 'table',
-            searchQuery: '',
-            searchOptions: {
-              caseSensitive: false,
-              isRegex: false,
-              searchKeys: true,
-              searchValues: true,
-            },
-            jsonPathQuery: '',
-            isFiltered: false,
-            stats: {
-              fileSize: secondText.length,
-              totalNodes: 0,
-              totalKeys: 0,
-              maxDepth: 0,
-              arrayCount: 0,
-              objectCount: 0,
-              stringCount: 0,
-              numberCount: 0,
-              booleanCount: 0,
-              nullCount: 0,
-              typeDistribution: {},
-              topLevelKeys: [],
-              parseTimeMs: 0,
-            },
-            isLoading: true,
-            parseProgress: 15,
-          }
-          setTabs((t) => [...t, secondTab])
-          setLeftTabId(activeTabId)
-          setRightTabId(secondTabId)
-          parseTabContent(secondTabId, secondText, false, secondText.length)
-        } else {
-          setLeftTabId(activeTabId)
-          const other = tabs.find((t) => t.id !== activeTabId)
-          setRightTabId(other ? other.id : tabs[0].id)
-        }
-        return true
-      } else {
-        return false
+    if (isSplitView) {
+      setIsSplitView(false)
+      return
+    }
+
+    if (tabs.length === 1) {
+      const secondText = generateSampleJson('medium')
+      const secondTabId = 'tab-2'
+      const secondTab: TabItem = {
+        id: secondTabId,
+        title: 'products.json',
+        fileSize: secondText.length,
+        rawText: secondText,
+        flatNodes: [],
+        candidateArrays: [],
+        tableRows: [],
+        tableColumns: [],
+        isJsonL: false,
+        viewMode: 'table',
+        searchQuery: '',
+        searchOptions: {
+          caseSensitive: false,
+          isRegex: false,
+          searchKeys: true,
+          searchValues: true,
+        },
+        jsonPathQuery: '',
+        isFiltered: false,
+        stats: {
+          fileSize: secondText.length,
+          totalNodes: 0,
+          totalKeys: 0,
+          maxDepth: 0,
+          arrayCount: 0,
+          objectCount: 0,
+          stringCount: 0,
+          numberCount: 0,
+          booleanCount: 0,
+          nullCount: 0,
+          typeDistribution: {},
+          topLevelKeys: [],
+          parseTimeMs: 0,
+        },
+        isLoading: true,
+        parseProgress: 15,
       }
-    })
-  }, [tabs, activeTabId, parseTabContent])
+      setTabs((prev) => [...prev, secondTab])
+      setLeftTabId(activeTabId)
+      setRightTabId(secondTabId)
+      parseTabContent(secondTabId, secondText, false, secondText.length)
+    } else {
+      setLeftTabId(activeTabId)
+      const other = tabs.find((t) => t.id !== activeTabId)
+      setRightTabId(other ? other.id : tabs[0]?.id || activeTabId)
+    }
+    setIsSplitView(true)
+  }, [isSplitView, tabs, activeTabId, parseTabContent])
 
   // Handle open file
   const handleOpenFile = useCallback(async () => {
@@ -321,7 +422,14 @@ export function App() {
       const fileData = await openFile()
       if (!fileData) return
 
-      const newTabId = `tab-${Date.now()}`
+      const existingTab = fileData.filePath ? tabs.find((tab) => tab.filePath === fileData.filePath) : undefined
+      if (existingTab) {
+        setActiveTabId(existingTab.id)
+        if (isSplitView) setRightTabId(existingTab.id)
+        return
+      }
+
+      const newTabId = createTabId()
       const newTab: TabItem = {
         id: newTabId,
         title: fileData.fileName,
@@ -362,7 +470,9 @@ export function App() {
         parseProgress: 15,
       }
 
-      setTabs((prev) => [...prev, newTab])
+      setTabs((prev) =>
+        prev.length === 1 && prev[0].title === 'welcome.json' ? [newTab] : [...prev, newTab]
+      )
       setActiveTabId(newTabId)
       if (isSplitView) {
         setRightTabId(newTabId)
@@ -371,11 +481,11 @@ export function App() {
     } catch (err: any) {
       alert(`无法打开文件: ${err?.message || '未知错误'}`)
     }
-  }, [isSplitView, parseTabContent])
+  }, [isSplitView, parseTabContent, tabs])
 
   // Tab management
   const handleNewTab = useCallback(() => {
-    const newTabId = `tab-${Date.now()}`
+    const newTabId = createTabId()
     const emptyJson = '{\n  "title": "新建 JSON 文档",\n  "created": "' + new Date().toISOString() + '"\n}'
     const newTab: TabItem = {
       id: newTabId,
@@ -446,42 +556,48 @@ export function App() {
   const handleToggleNodeForTab = useCallback((targetTabId: string, node: VirtualTreeNode) => {
     const targetTab = tabs.find((t) => t.id === targetTabId)
     if (!targetTab) return
+    const requestId = createWorkerRequest(`tree:${targetTabId}`)
     parserWorkerRef.current?.postMessage({
       type: 'TOGGLE_NODE',
       payload: {
         tabId: targetTab.id,
         path: node.path,
         isFiltered: targetTab.isFiltered,
+        requestId,
       },
     })
-  }, [tabs])
+  }, [tabs, createWorkerRequest])
 
   // Tree Expand Level
   const handleExpandLevelForTab = useCallback((targetTabId: string, level: number) => {
     const targetTab = tabs.find((t) => t.id === targetTabId)
     if (!targetTab) return
+    const requestId = createWorkerRequest(`tree:${targetTabId}`)
     parserWorkerRef.current?.postMessage({
       type: 'EXPAND_LEVEL',
       payload: {
         tabId: targetTab.id,
         level,
         isFiltered: targetTab.isFiltered,
+        requestId,
       },
     })
-  }, [tabs])
+  }, [tabs, createWorkerRequest])
 
   // Expand / Collapse All
   const handleCollapseAllForTab = useCallback((targetTabId: string) => {
     const targetTab = tabs.find((t) => t.id === targetTabId)
     if (!targetTab) return
+    const requestId = createWorkerRequest(`tree:${targetTabId}`)
     parserWorkerRef.current?.postMessage({
       type: 'COLLAPSE_ALL',
       payload: {
         tabId: targetTab.id,
         isFiltered: targetTab.isFiltered,
+        requestId,
       },
     })
-  }, [tabs])
+  }, [tabs, createWorkerRequest])
 
   const handleExpandAllForTab = useCallback((targetTabId: string) => {
     handleExpandLevelForTab(targetTabId, 5)
@@ -489,31 +605,40 @@ export function App() {
 
   // JSONPath Execute
   const handleExecuteJsonPathForTab = useCallback((targetTabId: string, pathQuery: string) => {
+    const requestId = createWorkerRequest(`jsonpath:${targetTabId}`)
+    createWorkerRequest(`search:${targetTabId}`)
     setTabs((prev) =>
-      prev.map((t) => (t.id === targetTabId ? { ...t, isLoading: true, jsonPathQuery: pathQuery } : t))
+      prev.map((t) =>
+        t.id === targetTabId
+          ? { ...t, isLoading: true, jsonPathQuery: pathQuery, searchQuery: '', searchMatchCount: 0, searchMatchIndex: 0, error: undefined }
+          : t
+      )
     )
     parserWorkerRef.current?.postMessage({
       type: 'EXECUTE_JSONPATH',
       payload: {
         tabId: targetTabId,
         path: pathQuery,
+        requestId,
       },
     })
-  }, [])
+  }, [createWorkerRequest])
 
   // Table array selection
   const handleSelectTableArrayKeyForTab = useCallback((targetTabId: string, arrayKey: string) => {
     const targetTab = tabs.find((t) => t.id === targetTabId)
     if (!targetTab) return
+    const requestId = createWorkerRequest(`table:${targetTabId}`)
     parserWorkerRef.current?.postMessage({
       type: 'GET_TABLE_SLICE',
       payload: {
         tabId: targetTab.id,
         arrayKey,
         isFiltered: targetTab.isFiltered,
+        requestId,
       },
     })
-  }, [tabs])
+  }, [tabs, createWorkerRequest])
 
   // Editor content changed
   const handleEditorChangeForTab = useCallback((targetTabId: string, newText: string) => {
@@ -539,17 +664,63 @@ export function App() {
   }, [tabs, parseTabContent])
 
   // Search & Filter Callbacks
+  const requestSearchForTab = useCallback((targetTabId: string, query: string, options: SearchOptions) => {
+    const requestId = createWorkerRequest(`search:${targetTabId}`)
+    parserWorkerRef.current?.postMessage({
+      type: 'SEARCH',
+      payload: {
+        tabId: targetTabId,
+        query,
+        options,
+        requestId,
+      },
+    })
+  }, [createWorkerRequest])
+
   const handleSearchChangeForTab = useCallback((targetTabId: string, q: string) => {
+    const targetTab = tabs.find((t) => t.id === targetTabId)
+    createWorkerRequest(`jsonpath:${targetTabId}`)
     setTabs((prev) =>
-      prev.map((t) => (t.id === targetTabId ? { ...t, searchQuery: q } : t))
+      prev.map((t) =>
+        t.id === targetTabId
+          ? { ...t, searchQuery: q, searchMatchCount: q.trim() ? t.searchMatchCount : 0, searchMatchIndex: 0, isFiltered: false, jsonPathQuery: '' }
+          : t
+      )
+    )
+    if (targetTab) requestSearchForTab(targetTabId, q, targetTab.searchOptions)
+  }, [tabs, requestSearchForTab])
+
+  const handleSearchOptionsChangeForTab = useCallback((targetTabId: string, opts: SearchOptions) => {
+    const targetTab = tabs.find((t) => t.id === targetTabId)
+    createWorkerRequest(`jsonpath:${targetTabId}`)
+    setTabs((prev) =>
+      prev.map((t) => (t.id === targetTabId ? { ...t, searchOptions: opts, isFiltered: false, jsonPathQuery: '' } : t))
+    )
+    if (targetTab) requestSearchForTab(targetTabId, targetTab.searchQuery, opts)
+  }, [tabs, requestSearchForTab, createWorkerRequest])
+
+  const moveSearchMatchForTab = useCallback((targetTabId: string, direction: 1 | -1) => {
+    setTabs((prev) =>
+      prev.map((tab) => {
+        if (tab.id !== targetTabId) return tab
+        const matches = tab.flatNodes.filter((node) => node.isMatched)
+        if (matches.length === 0) return tab
+        const currentIndex = tab.searchMatchIndex ?? 0
+        return {
+          ...tab,
+          searchMatchIndex: (currentIndex + direction + matches.length) % matches.length,
+        }
+      })
     )
   }, [])
 
-  const handleSearchOptionsChangeForTab = useCallback((targetTabId: string, opts: SearchOptions) => {
-    setTabs((prev) =>
-      prev.map((t) => (t.id === targetTabId ? { ...t, searchOptions: opts } : t))
-    )
-  }, [])
+  const handleNextSearchMatchForTab = useCallback((targetTabId: string) => {
+    moveSearchMatchForTab(targetTabId, 1)
+  }, [moveSearchMatchForTab])
+
+  const handlePrevSearchMatchForTab = useCallback((targetTabId: string) => {
+    moveSearchMatchForTab(targetTabId, -1)
+  }, [moveSearchMatchForTab])
 
   const handleJsonPathChangeForTab = useCallback((targetTabId: string, p: string) => {
     setTabs((prev) =>
@@ -565,16 +736,24 @@ export function App() {
   const openFileFromPath = useCallback(async (filePath: string) => {
     if (!filePath) return
     try {
-      const fileName = filePath.split('/').pop() || filePath.split('\\').pop() || 'file.json'
-      const isJsonL = fileName.endsWith('.jsonl') || fileName.endsWith('.ndjson')
+      const fileName = getFileName(filePath)
+      const isJsonL = isJsonLinesFile(fileName)
       const fileRes = await window.electronAPI?.readFile(filePath)
       if (fileRes?.success && fileRes.content !== undefined) {
-        const newTabId = `tab-${Date.now()}`
+        const existingTab = tabs.find((tab) => tab.filePath === filePath)
+        if (existingTab) {
+          setActiveTabId(existingTab.id)
+          if (isSplitView) setRightTabId(existingTab.id)
+          return
+        }
+
+        const newTabId = createTabId()
+        const fileSize = fileRes.size ?? fileRes.content.length
         const newTab: TabItem = {
           id: newTabId,
           title: fileName,
           filePath,
-          fileSize: fileRes.size || fileRes.content.length,
+          fileSize,
           rawText: fileRes.content,
           flatNodes: [],
           candidateArrays: [],
@@ -592,7 +771,7 @@ export function App() {
           jsonPathQuery: '',
           isFiltered: false,
           stats: {
-            fileSize: fileRes.size || fileRes.content.length,
+            fileSize,
             totalNodes: 0,
             totalKeys: 0,
             maxDepth: 0,
@@ -616,29 +795,16 @@ export function App() {
           if (prev.length === 0 || (prev.length === 1 && prev[0].title === 'welcome.json')) {
             return [newTab]
           }
-          // Avoid duplicate tabs for the same file path
-          const existingIndex = prev.findIndex((t) => t.filePath === filePath)
-          if (existingIndex >= 0) {
-            return prev
-          }
           return [...prev, newTab]
         })
         setActiveTabId(newTabId)
-
-        parserWorkerRef.current?.postMessage({
-          type: 'PARSE_RAW',
-          payload: {
-            tabId: newTabId,
-            rawText: fileRes.content,
-            isJsonL,
-            fileSize: fileRes.size || fileRes.content.length,
-          },
-        })
+        if (isSplitView) setRightTabId(newTabId)
+        parseTabContent(newTabId, fileRes.content, isJsonL, fileSize)
       }
     } catch (err) {
       console.error('Failed to open file from path:', err)
     }
-  }, [])
+  }, [tabs, isSplitView, parseTabContent])
 
   // Stable refs for menu actions
   const menuActionsRef = useRef({
@@ -733,11 +899,11 @@ export function App() {
 
       if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
         const file = e.dataTransfer.files[0]
-        const isJsonL = file.name.endsWith('.jsonl') || file.name.endsWith('.ndjson')
+        const isJsonL = isJsonLinesFile(file.name)
         const reader = new FileReader()
         reader.onload = (event) => {
           const content = event.target?.result as string
-          const newTabId = `tab-${Date.now()}`
+          const newTabId = createTabId()
           const newTab: TabItem = {
             id: newTabId,
             title: file.name,
@@ -883,6 +1049,8 @@ export function App() {
                   onExpandAll={() => handleExpandAllForTab(leftTab.id)}
                   onSearchChange={(q) => handleSearchChangeForTab(leftTab.id, q)}
                   onSearchOptionsChange={(opts) => handleSearchOptionsChangeForTab(leftTab.id, opts)}
+                  onNextSearchMatch={() => handleNextSearchMatchForTab(leftTab.id)}
+                  onPrevSearchMatch={() => handlePrevSearchMatchForTab(leftTab.id)}
                   onJsonPathChange={(p) => handleJsonPathChangeForTab(leftTab.id, p)}
                   onExecuteJsonPath={(p) => handleExecuteJsonPathForTab(leftTab.id, p)}
                   onResetJsonPath={() => handleResetJsonPathForTab(leftTab.id)}
@@ -919,6 +1087,8 @@ export function App() {
                   onExpandAll={() => handleExpandAllForTab(rightTab.id)}
                   onSearchChange={(q) => handleSearchChangeForTab(rightTab.id, q)}
                   onSearchOptionsChange={(opts) => handleSearchOptionsChangeForTab(rightTab.id, opts)}
+                  onNextSearchMatch={() => handleNextSearchMatchForTab(rightTab.id)}
+                  onPrevSearchMatch={() => handlePrevSearchMatchForTab(rightTab.id)}
                   onJsonPathChange={(p) => handleJsonPathChangeForTab(rightTab.id, p)}
                   onExecuteJsonPath={(p) => handleExecuteJsonPathForTab(rightTab.id, p)}
                   onResetJsonPath={() => handleResetJsonPathForTab(rightTab.id)}
@@ -948,6 +1118,8 @@ export function App() {
               onExpandAll={() => handleExpandAllForTab(activeTab.id)}
               onSearchChange={(q) => handleSearchChangeForTab(activeTab.id, q)}
               onSearchOptionsChange={(opts) => handleSearchOptionsChangeForTab(activeTab.id, opts)}
+              onNextSearchMatch={() => handleNextSearchMatchForTab(activeTab.id)}
+              onPrevSearchMatch={() => handlePrevSearchMatchForTab(activeTab.id)}
               onJsonPathChange={(p) => handleJsonPathChangeForTab(activeTab.id, p)}
               onExecuteJsonPath={(p) => handleExecuteJsonPathForTab(activeTab.id, p)}
               onResetJsonPath={() => handleResetJsonPathForTab(activeTab.id)}
@@ -977,7 +1149,7 @@ export function App() {
         isOpen={isSampleModalOpen}
         onClose={() => setIsSampleModalOpen(false)}
         onSelectSample={(jsonText, title, isJsonL) => {
-          const newTabId = `tab-${Date.now()}`
+          const newTabId = createTabId()
           const newTab: TabItem = {
             id: newTabId,
             title,
@@ -1029,11 +1201,13 @@ export function App() {
         <ExportModal
           isOpen={isExportModalOpen}
           onClose={() => setIsExportModalOpen(false)}
+          tabId={activeTab.id}
           rawText={activeTab.rawText}
           parsedData={undefined}
           filteredData={undefined}
           isFiltered={activeTab.isFiltered}
           defaultFileName={activeTab.title}
+          onRequestContent={(format, scope) => requestExportContent(activeTab.id, format, scope)}
         />
       )}
     </div>

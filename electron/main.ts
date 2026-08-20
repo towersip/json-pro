@@ -312,6 +312,9 @@ ipcMain.handle('dialog:saveFile', async (_, defaultName = 'export.json') => {
 
 ipcMain.handle('file:read', async (_, filePath: string) => {
   try {
+    if (typeof filePath !== 'string' || filePath.length === 0) {
+      return { success: false, error: '文件路径无效' }
+    }
     const stats = await fsPromises.stat(filePath)
     const content = await fsPromises.readFile(filePath, 'utf-8')
     return { success: true, content, size: stats.size }
@@ -321,19 +324,35 @@ ipcMain.handle('file:read', async (_, filePath: string) => {
 })
 
 ipcMain.handle('file:readChunk', async (_, filePath: string, start: number, length: number) => {
+  if (
+    typeof filePath !== 'string' ||
+    !Number.isSafeInteger(start) ||
+    start < 0 ||
+    !Number.isSafeInteger(length) ||
+    length <= 0 ||
+    length > 64 * 1024 * 1024
+  ) {
+    return { success: false, error: '文件分块参数无效' }
+  }
+
+  let fd: fsPromises.FileHandle | undefined
   try {
     const buffer = Buffer.alloc(length)
-    const fd = await fsPromises.open(filePath, 'r')
+    fd = await fsPromises.open(filePath, 'r')
     const { bytesRead } = await fd.read(buffer, 0, length, start)
-    await fd.close()
     return { success: true, data: buffer.slice(0, bytesRead).toString('utf-8') }
   } catch (err: any) {
     return { success: false, error: err?.message || '读取数据块失败' }
+  } finally {
+    await fd?.close().catch(() => {})
   }
 })
 
 ipcMain.handle('file:save', async (_, filePath: string, content: string) => {
   try {
+    if (typeof filePath !== 'string' || filePath.length === 0 || typeof content !== 'string') {
+      return { success: false, error: '保存参数无效' }
+    }
     await fsPromises.writeFile(filePath, content, 'utf-8')
     return { success: true }
   } catch (err: any) {
@@ -410,6 +429,7 @@ app.on('activate', () => {
 // Handle opening files directly from macOS Finder (Open with... or double click)
 app.on('open-file', (event, filePath) => {
   event.preventDefault()
+  if (!isSupportedDataFile(filePath)) return
   if (isRendererReady && win && win.webContents && !win.isDestroyed()) {
     win.webContents.send('app:open-file', filePath)
   } else {

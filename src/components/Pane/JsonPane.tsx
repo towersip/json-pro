@@ -41,6 +41,8 @@ interface JsonPaneProps {
   onExpandAll: () => void
   onSearchChange: (q: string) => void
   onSearchOptionsChange: (opts: SearchOptions) => void
+  onNextSearchMatch?: () => void
+  onPrevSearchMatch?: () => void
   onJsonPathChange: (p: string) => void
   onExecuteJsonPath: (p: string) => void
   onResetJsonPath: () => void
@@ -66,6 +68,8 @@ export const JsonPaneComponent: React.FC<JsonPaneProps> = ({
   onExpandAll,
   onSearchChange,
   onSearchOptionsChange,
+  onNextSearchMatch,
+  onPrevSearchMatch,
   onJsonPathChange,
   onExecuteJsonPath,
   onResetJsonPath,
@@ -206,9 +210,13 @@ export const JsonPaneComponent: React.FC<JsonPaneProps> = ({
           searchQuery={tab.searchQuery}
           searchOptions={tab.searchOptions}
           jsonPathQuery={tab.jsonPathQuery}
+          matchCount={tab.searchMatchCount}
+          currentMatchIndex={tab.searchMatchIndex}
           isJsonPathLoading={tab.isLoading}
           onSearchChange={onSearchChange}
           onOptionsChange={onSearchOptionsChange}
+          onNextMatch={onNextSearchMatch}
+          onPrevMatch={onPrevSearchMatch}
           onJsonPathChange={onJsonPathChange}
           onExecuteJsonPath={onExecuteJsonPath}
           onResetJsonPath={onResetJsonPath}
@@ -260,7 +268,9 @@ export const JsonPaneComponent: React.FC<JsonPaneProps> = ({
               nodes={tab.flatNodes}
               onToggleNode={onToggleNode}
               onFilterPath={onFilterPath}
+              selectedPath={tab.flatNodes.filter((node) => node.isMatched)[tab.searchMatchIndex ?? 0]?.path}
               searchQuery={tab.searchQuery}
+              searchOptions={tab.searchOptions}
             />
           )}
 

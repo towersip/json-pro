@@ -160,6 +160,12 @@ export const SearchBarComponent: React.FC<SearchBarProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter') return
+                e.preventDefault()
+                if (e.shiftKey) onPrevMatch?.()
+                else onNextMatch?.()
+              }}
               placeholder="全局搜索 Key 或 Value (支持正则)..."
               className="w-full h-8 pl-8 pr-28 text-xs bg-white dark:bg-[#18181b] text-gray-900 dark:text-gray-200 rounded-lg border border-gray-300 dark:border-[#383840] focus:outline-none focus:border-accent transition-colors shadow-sm"
             />
@@ -301,4 +307,3 @@ export const SearchBarComponent: React.FC<SearchBarProps> = ({
 }
 
 export const SearchBar = React.memo(SearchBarComponent)
-

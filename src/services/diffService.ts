@@ -1,5 +1,12 @@
 import { DiffResult } from '../types'
 
+function getObjectPath(currentPath: string, key: string): string {
+  if (/^[A-Za-z_$][\w$]*$/.test(key)) {
+    return currentPath === '$' ? `$.${key}` : `${currentPath}.${key}`
+  }
+  return `${currentPath}[${JSON.stringify(key)}]`
+}
+
 export function computeJsonDiff(left: any, right: any): DiffResult[] {
   const results: DiffResult[] = []
 
@@ -73,7 +80,7 @@ export function computeJsonDiff(left: any, right: any): DiffResult[] {
     } else {
       const allKeys = Array.from(new Set([...Object.keys(l), ...Object.keys(r)]))
       for (const k of allKeys) {
-        const itemPath = currentPath === '$' ? `$.${k}` : `${currentPath}.${k}`
+        const itemPath = getObjectPath(currentPath, k)
         compare(l[k], r[k], itemPath, depth + 1)
       }
     }

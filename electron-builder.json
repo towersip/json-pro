@@ -2,13 +2,25 @@
   "appId": "com.antigravity.jsonpro",
   "productName": "JSON Pro",
   "copyright": "Copyright © 2026 lileyi. All rights reserved.",
+  "asar": true,
+  "extraMetadata": {
+    "main": "protected/bootstrap.cjs"
+  },
   "directories": {
     "output": "release",
     "buildResources": "public"
   },
   "files": [
-    "dist/**/*",
-    "dist-electron/**/*"
+    "protected/bootstrap.cjs",
+    "!dist/**/*",
+    "!dist-electron/**/*",
+    "!node_modules/**/*"
+  ],
+  "extraResources": [
+    {
+      "from": "protected/app-core.asar.enc",
+      "to": "app-core.asar.enc"
+    }
   ],
   "mac": {
     "icon": "public/app-icon.png",

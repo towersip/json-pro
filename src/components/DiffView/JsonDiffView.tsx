@@ -43,10 +43,13 @@ export const JsonDiffViewComponent: React.FC<JsonDiffViewProps> = ({
   const otherTabs = useMemo(() => {
     return allTabs.filter((t) => t.id !== currentTab.id)
   }, [allTabs, currentTab.id])
+  const otherTabIds = useMemo(() => otherTabs.map((tab) => tab.id).join('|'), [otherTabs])
 
   // Automatically select the first other tab on mount if not set
   useEffect(() => {
-    if (!selectedTargetTabId && otherTabs.length > 0) {
+    if (selectedTargetTabId && !otherTabs.some((tab) => tab.id === selectedTargetTabId)) {
+      setSelectedTargetTabId(otherTabs[0]?.id || '')
+    } else if (!selectedTargetTabId && otherTabs.length > 0) {
       setSelectedTargetTabId(otherTabs[0].id)
     }
   }, [otherTabs, selectedTargetTabId])
@@ -60,12 +63,10 @@ export const JsonDiffViewComponent: React.FC<JsonDiffViewProps> = ({
           onRequestDiff(currentTab.id, targetId, undefined)
         }
       } else {
-        if (manualRightJson.trim()) {
-          onRequestDiff(currentTab.id, '', manualRightJson)
-        }
+        onRequestDiff(currentTab.id, '', manualRightJson)
       }
     }
-  }, [currentTab.id, selectedTargetTabId, diffMode, manualRightJson, onRequestDiff, otherTabs])
+  }, [currentTab.id, selectedTargetTabId, diffMode, manualRightJson, onRequestDiff, otherTabIds])
 
   // Filtered diff results
   const displayedDiffs = useMemo(() => {

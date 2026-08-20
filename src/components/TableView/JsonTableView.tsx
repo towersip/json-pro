@@ -45,6 +45,32 @@ export const JsonTableViewComponent: React.FC<JsonTableViewProps> = ({
     return () => clearTimeout(timer)
   }, [tableFilterInput])
 
+  // A pane is reused when switching tabs. Reset table-local state so the
+  // selector, hidden columns, sort order and row inspector never leak across
+  // documents.
+  useEffect(() => {
+    const firstKey = candidateArrays[0]?.key || 'root'
+    setSelectedArrayKey(firstKey)
+    setSortCol(null)
+    setSortDir('asc')
+    setHiddenCols(new Set())
+    setTableFilterInput('')
+    setDebouncedTableFilter('')
+    setSelectedRowData(null)
+    onSelectArrayKey?.(firstKey)
+    // The callback is intentionally omitted: App creates a new callback when
+    // tab state changes, but this effect should run only for a new array shape.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [candidateArrays])
+
+  useEffect(() => {
+    setHiddenCols((prev) => new Set([...prev].filter((column) => columns.includes(column))))
+  }, [columns])
+
+  useEffect(() => {
+    setSelectedRowData(null)
+  }, [rows])
+
   // Filtered and Sorted rows
   const processedRows = useMemo(() => {
     let list = rows
@@ -236,7 +262,7 @@ export const JsonTableViewComponent: React.FC<JsonTableViewProps> = ({
                 <div
                   key={col}
                   onClick={() => handleSort(col)}
-                  className="flex-1 min-w-[150px] px-3 py-2 flex items-center justify-between border-r border-gray-300 dark:border-[#333338] hover:bg-gray-200/70 dark:hover:bg-[#2c2c30] cursor-pointer transition-colors"
+                  className="group flex-1 min-w-[150px] px-3 py-2 flex items-center justify-between border-r border-gray-300 dark:border-[#333338] hover:bg-gray-200/70 dark:hover:bg-[#2c2c30] cursor-pointer transition-colors"
                 >
                   <span className="truncate">{col}</span>
                   <span className="ml-1 text-gray-400">

@@ -17,14 +17,15 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "app:protect": "node scripts/protect-app.mjs",
     "preview": "vite preview",
-    "app:build": "npm run build && electron-builder",
-    "app:mac": "npm run build && electron-builder --mac",
-    "app:dmg": "npm run build && electron-builder --mac dmg",
-    "app:zip": "npm run build && electron-builder --mac zip",
-    "app:win": "npm run build && electron-builder --win",
-    "app:linux": "npm run build && electron-builder --linux",
-    "app:all": "npm run build && electron-builder -mwl"
+    "app:build": "npm run build && npm run app:protect && electron-builder",
+    "app:mac": "npm run build && npm run app:protect && electron-builder --mac",
+    "app:dmg": "npm run build && npm run app:protect && electron-builder --mac dmg",
+    "app:zip": "npm run build && npm run app:protect && electron-builder --mac zip",
+    "app:win": "npm run build && npm run app:protect && electron-builder --win",
+    "app:linux": "npm run build && npm run app:protect && electron-builder --linux",
+    "app:all": "npm run build && npm run app:protect && electron-builder -mwl"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",

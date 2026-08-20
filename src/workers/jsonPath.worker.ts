@@ -5,13 +5,14 @@ self.onmessage = (e: MessageEvent) => {
   const { type, payload } = e.data
 
   if (type === 'EXECUTE_JSONPATH') {
-    const { json, path } = payload
+    const { json, path, requestId } = payload
     const startTime = performance.now()
 
     try {
       if (!path || path.trim() === '' || path.trim() === '$') {
         self.postMessage({
           type: 'JSONPATH_SUCCESS',
+          requestId,
           payload: {
             result: json,
             flatNodes: buildFlatNodes(json, new Set(['$']), 1),
@@ -34,6 +35,7 @@ self.onmessage = (e: MessageEvent) => {
 
       self.postMessage({
         type: 'JSONPATH_SUCCESS',
+        requestId,
         payload: {
           result,
           flatNodes,
@@ -45,6 +47,7 @@ self.onmessage = (e: MessageEvent) => {
     } catch (err: any) {
       self.postMessage({
         type: 'JSONPATH_ERROR',
+        requestId,
         payload: {
           error: err?.message || 'JSONPath 语法错误',
           path,

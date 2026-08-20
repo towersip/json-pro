@@ -7,32 +7,42 @@ import {
   FileJson,
   FileSpreadsheet,
   Minimize2,
-  Filter
+  Filter,
+  Loader2
 } from 'lucide-react'
 import { saveFile, exportToCsv, minifyJson } from '../../services/fileService'
+
+type ExportFormat = 'formatted' | 'minified' | 'csv' | 'jsonl'
+type ExportScope = 'all' | 'filtered'
 
 interface ExportModalProps {
   isOpen: boolean
   onClose: () => void
+  tabId?: string
   rawText: string
   parsedData: any
   filteredData?: any
   isFiltered?: boolean
   defaultFileName?: string
+  onRequestContent?: (format: ExportFormat, scope: ExportScope) => Promise<string>
 }
 
 export const ExportModal: React.FC<ExportModalProps> = ({
   isOpen,
   onClose,
+  tabId: _tabId,
   rawText,
   parsedData,
   filteredData,
   isFiltered,
   defaultFileName = 'data.json',
+  onRequestContent,
 }) => {
-  const [exportFormat, setExportFormat] = useState<'formatted' | 'minified' | 'csv' | 'jsonl'>('formatted')
-  const [exportScope, setExportScope] = useState<'all' | 'filtered'>('all')
+  const [exportFormat, setExportFormat] = useState<ExportFormat>('formatted')
+  const [exportScope, setExportScope] = useState<ExportScope>('all')
   const [copied, setCopied] = useState(false)
+  const [isBusy, setIsBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
   if (!isOpen) return null
 
@@ -48,9 +58,13 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     }
   }
 
-  const getExportContent = () => {
+  const getExportContent = async (): Promise<string> => {
+    if (onRequestContent) {
+      return onRequestContent(exportFormat, exportScope)
+    }
+
     const targetData = getTargetData()
-    if (!targetData) return rawText
+    if (targetData === undefined) return rawText
 
     if (exportFormat === 'csv') {
       const arr = Array.isArray(targetData)
@@ -69,7 +83,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     }
 
     if (exportFormat === 'minified') {
-      return minifyJson(rawText)
+      return minifyJson(JSON.stringify(targetData))
     }
 
     // Default formatted JSON
@@ -77,21 +91,37 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   }
 
   const handleDownload = async () => {
-    const content = getExportContent()
-    const baseName = defaultFileName.replace(/\.[^/.]+$/, '')
-    let ext = 'json'
-    if (exportFormat === 'csv') ext = 'csv'
-    else if (exportFormat === 'jsonl') ext = 'jsonl'
+    setIsBusy(true)
+    setError(null)
+    try {
+      const content = await getExportContent()
+      const baseName = defaultFileName.replace(/\.[^/.]+$/, '')
+      let ext = 'json'
+      if (exportFormat === 'csv') ext = 'csv'
+      else if (exportFormat === 'jsonl') ext = 'jsonl'
 
-    await saveFile(content, `${baseName}_export.${ext}`)
-    onClose()
+      const saved = await saveFile(content, `${baseName}_export.${ext}`)
+      if (saved) onClose()
+    } catch (err: any) {
+      setError(err?.message || '导出失败')
+    } finally {
+      setIsBusy(false)
+    }
   }
 
-  const handleCopy = () => {
-    const content = getExportContent()
-    navigator.clipboard.writeText(content)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 1500)
+  const handleCopy = async () => {
+    setIsBusy(true)
+    setError(null)
+    try {
+      const content = await getExportContent()
+      await navigator.clipboard.writeText(content)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+    } catch (err: any) {
+      setError(err?.message || '复制失败')
+    } finally {
+      setIsBusy(false)
+    }
   }
 
   return (
@@ -110,6 +140,12 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             <X className="w-4 h-4" />
           </button>
         </div>
+
+        {error && (
+          <div className="mx-5 mt-3 rounded-lg bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800/50 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
+            {error}
+          </div>
+        )}
 
         <div className="p-5 space-y-4 text-xs">
           {/* Scope Selector (if filtered) */}
@@ -185,6 +221,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         <div className="flex items-center justify-end space-x-2 px-5 py-3 border-t border-gray-200 dark:border-[#2d2d32] bg-gray-50 dark:bg-[#242428]">
           <button
             onClick={handleCopy}
+            disabled={isBusy}
             className="flex items-center space-x-1.5 px-3 py-2 rounded-lg bg-white dark:bg-[#2c2c32] hover:bg-gray-100 dark:hover:bg-[#383842] text-gray-700 dark:text-gray-200 text-xs font-medium border border-gray-300 dark:border-[#3e3e48] shadow-xs"
           >
             {copied ? (
@@ -202,10 +239,11 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
           <button
             onClick={handleDownload}
+            disabled={isBusy}
             className="flex items-center space-x-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium shadow-md transition-colors"
           >
-            <Download className="w-3.5 h-3.5" />
-            <span>保存到文件</span>
+            {isBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+            <span>{isBusy ? '处理中...' : '保存到文件'}</span>
           </button>
         </div>
       </div>

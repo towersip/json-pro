@@ -73,6 +73,8 @@ export interface TabItem {
   jsonPathQuery: string
   isFiltered: boolean
   matchCount?: number
+  searchMatchCount?: number
+  searchMatchIndex?: number
   stats: JsonStats
   isLoading: boolean
   loadingMessage?: string
