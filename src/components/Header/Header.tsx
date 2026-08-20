@@ -295,9 +295,9 @@ export const HeaderComponent: React.FC<HeaderProps> = ({
             <button
               onClick={onOpenAbout}
               className="flex items-center justify-center w-8 h-8 rounded-lg bg-gray-200/70 hover:bg-gray-300/70 dark:bg-[#27272a] dark:hover:bg-[#323238] text-gray-700 dark:text-gray-200 transition-colors border border-gray-300 dark:border-[#3a3a40] shadow-xs"
-              title="关于 MacJSON Pro (About)"
+              title="关于 JSON Pro (About)"
             >
-              <img src="/logo.svg" alt="MacJSON Pro" className="w-4 h-4" />
+              <img src="/logo.svg" alt="JSON Pro" className="w-4 h-4" />
             </button>
           )}
         </div>

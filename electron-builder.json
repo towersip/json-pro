@@ -1,6 +1,6 @@
 {
-  "appId": "com.antigravity.macjsonpro",
-  "productName": "MacJSON Pro",
+  "appId": "com.antigravity.jsonpro",
+  "productName": "JSON Pro",
   "copyright": "Copyright © 2026 Antigravity. All rights reserved.",
   "directories": {
     "output": "release",
@@ -50,7 +50,7 @@
     ]
   },
   "dmg": {
-    "title": "MacJSON Pro 安装向导",
+    "title": "JSON Pro 安装向导",
     "window": {
       "width": 540,
       "height": 380
@@ -98,7 +98,7 @@
     "allowToChangeInstallationDirectory": true,
     "createDesktopShortcut": true,
     "createStartMenuShortcut": true,
-    "shortcutName": "MacJSON Pro"
+    "shortcutName": "JSON Pro"
   },
   "linux": {
     "icon": "public/app-icon.png",

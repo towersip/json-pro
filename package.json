@@ -1,5 +1,5 @@
 {
-  "name": "mac-json-pro",
+  "name": "json-pro",
   "version": "1.0.0",
   "type": "module",
   "description": "Cross-Platform High-Performance Large JSON/JSONL Viewer, Formatter and Structural Analyzer (macOS, Windows, Linux, Web)",
@@ -8,17 +8,18 @@
     "name": "Linian",
     "email": "linian@example.com"
   },
-  "homepage": "https://github.com/linian/mac-json-pro",
+  "homepage": "https://github.com/linian/json-pro",
   "repository": {
     "type": "git",
-    "url": "https://github.com/linian/mac-json-pro.git"
+    "url": "https://github.com/linian/json-pro.git"
   },
   "license": "MIT",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "app:build": "npm run build && electron-builder --mac",
+    "app:build": "npm run build && electron-builder",
+    "app:mac": "npm run build && electron-builder --mac",
     "app:dmg": "npm run build && electron-builder --mac dmg",
     "app:zip": "npm run build && electron-builder --mac zip",
     "app:win": "npm run build && electron-builder --win",

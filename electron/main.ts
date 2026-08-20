@@ -24,20 +24,20 @@ function createApplicationMenu() {
   const isMac = process.platform === 'darwin'
 
   const macAppMenu: Electron.MenuItemConstructorOptions = {
-    label: 'MacJSON Pro',
+    label: 'JSON Pro',
     submenu: [
       {
-        label: '关于 MacJSON Pro',
+        label: '关于 JSON Pro',
         click: () => sendToActiveWindow('app:open-about')
       },
       { type: 'separator' },
       { role: 'services', label: '服务' },
       { type: 'separator' },
-      { role: 'hide', label: '隐藏 MacJSON Pro' },
+      { role: 'hide', label: '隐藏 JSON Pro' },
       { role: 'hideOthers', label: '隐藏其他' },
       { role: 'unhide', label: '显示全部' },
       { type: 'separator' },
-      { role: 'quit', label: '退出 MacJSON Pro' }
+      { role: 'quit', label: '退出 JSON Pro' }
     ]
   }
 
@@ -147,12 +147,12 @@ function createApplicationMenu() {
     label: '帮助',
     submenu: [
       {
-        label: '关于 MacJSON Pro',
+        label: '关于 JSON Pro',
         click: () => sendToActiveWindow('app:open-about')
       },
       {
         label: '访问 GitHub 开源主页',
-        click: () => shell.openExternal('https://github.com/linian/mac-json-pro')
+        click: () => shell.openExternal('https://github.com/linian/json-pro')
       }
     ]
   }
@@ -174,7 +174,7 @@ function createWindow() {
     height: 860,
     minWidth: 900,
     minHeight: 600,
-    title: 'MacJSON Pro - 大文件 JSON 查看器与分析工具',
+    title: 'JSON Pro - 高性能大文件 JSON 查看器与分析工具',
     titleBarStyle: isMac ? 'hiddenInset' : 'default',
     trafficLightPosition: isMac ? { x: 16, y: 16 } : undefined,
     icon: fs.existsSync(iconPath) ? iconPath : undefined,

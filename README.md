@@ -1,10 +1,10 @@
-# MacJSON Pro - 专为 macOS 打造的高性能大文件 JSON 查看器
+# JSON Pro - 跨平台高性能大文件 JSON 查看与多维分析套件
 
-![macOS Sonoma / Sequoia Native Aesthetic](https://img.shields.io/badge/Platform-macOS-blue?style=flat-square&logo=apple)
-![React 19 & TypeScript](https://img.shields.io/badge/Stack-React%2019%20%7C%20TypeScript%20%7C%20Electron-61DAFB?style=flat-square)
+![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20%7C%20Linux%20%7C%20Web-blue?style=flat-square)
+![React 18 & TypeScript](https://img.shields.io/badge/Stack-React%2018%20%7C%20TypeScript%20%7C%20Electron%20%7C%20Vite-61DAFB?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)
 
-**MacJSON Pro** 是一款现代化、极速响应的 macOS 桌面级 JSON/JSONL 查看与分析工具。针对开发人员在日常处理 **10MB ~ 500MB+ 大型 JSON 文件、日志埋点以及大模型 JSON Lines 数据** 时常见的卡顿、内存暴涨和渲染崩溃问题进行了底层深度优化。
+**JSON Pro** 是一款现代化、极速响应的跨平台桌面级 JSON/JSONL 查看与多维分析套件（支持 macOS、Windows、Linux 及 Web 浏览器）。针对开发人员在日常处理 **10MB ~ 1GB+ 大型 JSON 文件、日志埋点以及大模型 JSON Lines 数据** 时常见的卡顿、内存暴涨和渲染崩溃问题进行了底层多线程异步与虚拟化深度优化。
 
 ---
 

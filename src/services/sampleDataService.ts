@@ -1,9 +1,9 @@
 export function generateSampleJson(sizeType: 'small' | 'medium' | 'large' | 'massive' | 'jsonl'): string {
   if (sizeType === 'small') {
     const data = {
-      app: 'MacJSON Pro',
-      version: '1.0.0',
-      description: 'macOS 大文件 JSON 高性能查看器',
+      app: 'JSON Pro',
+      version: '1.0.0 Pro',
+      description: '全平台高性能大文件 JSON 查看器与多维分析套件',
       features: [
         '虚拟化高性能树形渲染 (Virtual Tree)',
         '大数组自动分页切片 (Array Chunking)',
@@ -14,9 +14,9 @@ export function generateSampleJson(sizeType: 'small' | 'medium' | 'large' | 'mas
         '结构与数据类型统计分析'
       ],
       systemInfo: {
-        os: 'macOS Sonoma / Sequoia',
-        engine: 'V8 + React 19 + Electron',
-        optimizedFor: 'Apple Silicon M1/M2/M3/M4 & Intel'
+        platforms: ['macOS', 'Windows', 'Linux', 'Web'],
+        engine: 'V8 + React 18 + Electron + Web Worker',
+        optimizedFor: 'Apple Silicon, Intel x64, AMD64, ARM64'
       },
       sampleMetrics: {
         maxSupportedFileSize: '1GB+',
