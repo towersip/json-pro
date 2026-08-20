@@ -9,11 +9,15 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 process.env.DIST = path.join(__dirname, '../dist')
 process.env.VITE_PUBLIC = app.isPackaged ? process.env.DIST : path.join(process.env.DIST, '../public')
 
+// Set application name
+app.name = 'JSON Pro'
+
 let win: BrowserWindow | null = null
 const preload = path.join(__dirname, 'preload.js')
 const url = process.env.VITE_DEV_SERVER_URL
 
-// Queue for files opened via double click / Open With / CLI args before renderer is ready
+// State: whether renderer has finished mounting and is ready to receive IPC events
+let isRendererReady = false
 let pendingOpenFiles: string[] = []
 
 function isSupportedDataFile(filePath: string): boolean {
@@ -38,7 +42,7 @@ function extractFilesFromArgv(argv: string[]): string[] {
   return files
 }
 
-// Check files passed on initial launch
+// Check initial startup arguments (Windows/Linux)
 const startupFiles = extractFilesFromArgv(process.argv)
 if (startupFiles.length > 0) {
   pendingOpenFiles.push(...startupFiles)
@@ -57,7 +61,11 @@ if (!gotTheLock) {
 
       const newFiles = extractFilesFromArgv(argv)
       for (const file of newFiles) {
-        sendToActiveWindow('app:open-file', file)
+        if (isRendererReady && win.webContents && !win.isDestroyed()) {
+          win.webContents.send('app:open-file', file)
+        } else {
+          pendingOpenFiles.push(file)
+        }
       }
     }
   })
@@ -262,22 +270,9 @@ function createWindow() {
     win.loadFile(path.join(process.env.DIST || '', 'index.html'))
   }
 
-  win.webContents.on('did-finish-load', () => {
-    // Flush any pending files after page is fully ready
-    if (pendingOpenFiles.length > 0) {
-      setTimeout(() => {
-        while (pendingOpenFiles.length > 0) {
-          const file = pendingOpenFiles.shift()
-          if (file && win && !win.isDestroyed()) {
-            win.webContents.send('app:open-file', file)
-          }
-        }
-      }, 300)
-    }
-  })
-
   win.on('closed', () => {
     win = null
+    isRendererReady = false
   })
 }
 
@@ -388,11 +383,12 @@ ipcMain.handle('app:get-system-info', () => ({
   v8Version: process.versions.v8,
 }))
 
-// Pending Open Files retrieval
-ipcMain.handle('app:get-pending-files', () => {
-  const files = [...pendingOpenFiles]
+// Handshake protocol: called when React is mounted and ready
+ipcMain.handle('app:renderer-ready', () => {
+  isRendererReady = true
+  const filesToOpen = [...pendingOpenFiles]
   pendingOpenFiles = []
-  return files
+  return filesToOpen
 })
 
 app.whenReady().then(createWindow)
@@ -412,7 +408,7 @@ app.on('activate', () => {
 // Handle opening files directly from macOS Finder (Open with... or double click)
 app.on('open-file', (event, filePath) => {
   event.preventDefault()
-  if (win && win.webContents && !win.webContents.isLoading()) {
+  if (isRendererReady && win && win.webContents && !win.isDestroyed()) {
     win.webContents.send('app:open-file', filePath)
   } else {
     pendingOpenFiles.push(filePath)

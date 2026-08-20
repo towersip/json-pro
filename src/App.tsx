@@ -153,142 +153,60 @@ export function App() {
       }
     }
 
-    // Initialize Tabs on startup: prioritize pending files opened from Finder/OS
-    const initApp = async () => {
-      let initialFiles: string[] = []
-      if (window.electronAPI?.getPendingFiles) {
-        try {
-          initialFiles = await window.electronAPI.getPendingFiles()
-        } catch {
-          initialFiles = []
-        }
-      }
-
-      if (initialFiles && initialFiles.length > 0) {
-        const loadedTabs: TabItem[] = []
-        for (let i = 0; i < initialFiles.length; i++) {
-          const filePath = initialFiles[i]
-          const fileName = filePath.split('/').pop() || filePath.split('\\').pop() || 'file.json'
-          const isJsonL = fileName.endsWith('.jsonl') || fileName.endsWith('.ndjson')
-          const fileRes = await window.electronAPI?.readFile(filePath)
-          if (fileRes?.success && fileRes.content !== undefined) {
-            const tabId = `tab-${i + 1}`
-            const tab: TabItem = {
-              id: tabId,
-              title: fileName,
-              filePath,
-              fileSize: fileRes.size || fileRes.content.length,
-              rawText: fileRes.content,
-              flatNodes: [],
-              candidateArrays: [],
-              tableRows: [],
-              tableColumns: [],
-              isJsonL,
-              viewMode: 'tree',
-              searchQuery: '',
-              searchOptions: {
-                caseSensitive: false,
-                isRegex: false,
-                searchKeys: true,
-                searchValues: true,
-              },
-              jsonPathQuery: '',
-              isFiltered: false,
-              stats: {
-                fileSize: fileRes.size || fileRes.content.length,
-                totalNodes: 0,
-                totalKeys: 0,
-                maxDepth: 0,
-                arrayCount: 0,
-                objectCount: 0,
-                stringCount: 0,
-                numberCount: 0,
-                booleanCount: 0,
-                nullCount: 0,
-                typeDistribution: {},
-                topLevelKeys: [],
-                parseTimeMs: 0,
-              },
-              isLoading: true,
-              parseProgress: 15,
-              loadingMessage: '正在解析文件...',
-            }
-            loadedTabs.push(tab)
-            parserWorkerRef.current?.postMessage({
-              type: 'PARSE_RAW',
-              payload: {
-                tabId,
-                rawText: fileRes.content,
-                isJsonL,
-                fileSize: fileRes.size || fileRes.content.length,
-              },
-            })
-          }
-        }
-        if (loadedTabs.length > 0) {
-          setTabs(loadedTabs)
-          setActiveTabId(loadedTabs[0].id)
-          return
-        }
-      }
-
-      // Default: Load welcome.json
-      const initialText = generateSampleJson('small')
-      const initialTab: TabItem = {
-        id: 'tab-1',
-        title: 'welcome.json',
+    // Load initial welcome.json tab
+    const initialText = generateSampleJson('small')
+    const initialTab: TabItem = {
+      id: 'tab-1',
+      title: 'welcome.json',
+      fileSize: initialText.length,
+      rawText: initialText,
+      flatNodes: [],
+      candidateArrays: [],
+      tableRows: [],
+      tableColumns: [],
+      isJsonL: false,
+      viewMode: 'tree',
+      searchQuery: '',
+      searchOptions: {
+        caseSensitive: false,
+        isRegex: false,
+        searchKeys: true,
+        searchValues: true,
+      },
+      jsonPathQuery: '',
+      isFiltered: false,
+      stats: {
         fileSize: initialText.length,
-        rawText: initialText,
-        flatNodes: [],
-        candidateArrays: [],
-        tableRows: [],
-        tableColumns: [],
-        isJsonL: false,
-        viewMode: 'tree',
-        searchQuery: '',
-        searchOptions: {
-          caseSensitive: false,
-          isRegex: false,
-          searchKeys: true,
-          searchValues: true,
-        },
-        jsonPathQuery: '',
-        isFiltered: false,
-        stats: {
-          fileSize: initialText.length,
-          totalNodes: 0,
-          totalKeys: 0,
-          maxDepth: 0,
-          arrayCount: 0,
-          objectCount: 0,
-          stringCount: 0,
-          numberCount: 0,
-          booleanCount: 0,
-          nullCount: 0,
-          typeDistribution: {},
-          topLevelKeys: [],
-          parseTimeMs: 0,
-        },
-        isLoading: true,
-        parseProgress: 10,
-        loadingMessage: '正在初始化...',
-      }
-
-      setTabs([initialTab])
-      setActiveTabId('tab-1')
-
-      parserWorkerRef.current?.postMessage({
-        type: 'PARSE_RAW',
-        payload: {
-          tabId: 'tab-1',
-          rawText: initialText,
-          isJsonL: false,
-          fileSize: initialText.length,
-        },
-      })
+        totalNodes: 0,
+        totalKeys: 0,
+        maxDepth: 0,
+        arrayCount: 0,
+        objectCount: 0,
+        stringCount: 0,
+        numberCount: 0,
+        booleanCount: 0,
+        nullCount: 0,
+        typeDistribution: {},
+        topLevelKeys: [],
+        parseTimeMs: 0,
+      },
+      isLoading: true,
+      parseProgress: 10,
+      loadingMessage: '正在初始化...',
     }
 
-    initApp()
+    setTabs([initialTab])
+    setActiveTabId('tab-1')
+
+    parserWorkerRef.current?.postMessage({
+      type: 'PARSE_RAW',
+      payload: {
+        tabId: 'tab-1',
+        rawText: initialText,
+        isJsonL: false,
+        fileSize: initialText.length,
+      },
+    })
 
     return () => {
       parserWorkerRef.current?.terminate()
@@ -690,22 +608,37 @@ export function App() {
           },
           isLoading: true,
           parseProgress: 15,
+          loadingMessage: '正在解析...',
         }
 
         setTabs((prev) => {
-          // If only 1 tab and it's the unmodified initial welcome.json, replace it!
-          if (prev.length === 1 && prev[0].id === 'tab-1' && prev[0].title === 'welcome.json') {
+          // If the only tab is welcome.json (or empty), replace it with the opened file!
+          if (prev.length === 0 || (prev.length === 1 && prev[0].title === 'welcome.json')) {
             return [newTab]
+          }
+          // Avoid duplicate tabs for the same file path
+          const existingIndex = prev.findIndex((t) => t.filePath === filePath)
+          if (existingIndex >= 0) {
+            return prev
           }
           return [...prev, newTab]
         })
         setActiveTabId(newTabId)
-        parseTabContent(newTabId, fileRes.content, isJsonL, fileRes.size)
+
+        parserWorkerRef.current?.postMessage({
+          type: 'PARSE_RAW',
+          payload: {
+            tabId: newTabId,
+            rawText: fileRes.content,
+            isJsonL,
+            fileSize: fileRes.size || fileRes.content.length,
+          },
+        })
       }
     } catch (err) {
       console.error('Failed to open file from path:', err)
     }
-  }, [parseTabContent])
+  }, [])
 
   // Stable refs for menu actions
   const menuActionsRef = useRef({
@@ -730,22 +663,11 @@ export function App() {
     }
   })
 
-  // Electron Menu Listeners & Pending Files on Startup (Registered once on mount)
+  // Electron Menu Listeners & Ready Handshake (Registered once on mount)
   useEffect(() => {
-    // 1. Process any pending files passed on startup (e.g. double clicked in Finder to launch)
-    if (window.electronAPI?.getPendingFiles) {
-      window.electronAPI.getPendingFiles().then((files) => {
-        if (files && files.length > 0) {
-          for (const f of files) {
-            openFileFromPath(f)
-          }
-        }
-      })
-    }
-
     if (!window.electronAPI) return
 
-    // 2. Listen for "About" menu click
+    // 1. Listen for "About" menu click
     const cleanupAbout = window.electronAPI.onOpenAbout
       ? window.electronAPI.onOpenAbout(() => {
           setIsAboutModalOpen(true)
@@ -754,10 +676,21 @@ export function App() {
           setIsAboutModalOpen(true)
         })
 
-    // 3. Listen for OS double click / Open with while app is already running
+    // 2. Listen for OS double click / Open with while app is running
     const cleanupDrop = window.electronAPI.onFileDrop((filePath) => {
       openFileFromPath(filePath)
     })
+
+    // 3. Handshake with main process: signal that React is ready and flush startup files
+    if (window.electronAPI.signalRendererReady) {
+      window.electronAPI.signalRendererReady().then((launchFiles) => {
+        if (launchFiles && launchFiles.length > 0) {
+          for (const f of launchFiles) {
+            openFileFromPath(f)
+          }
+        }
+      }).catch(() => {})
+    }
 
     // 4. Other menu actions
     const cleanupNewTab = window.electronAPI.onMenuAction('app:new-tab', () => {
