@@ -273,7 +273,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                 type="url"
                 value={urlInput}
                 onChange={(e) => setUrlInput(e.target.value)}
-                placeholder="https://api.github.com/repos/945967063/json-pro"
+                placeholder="https://api.github.com/repos/towersip/json-pro"
                 className="w-full h-9 px-3 rounded-lg font-mono text-xs bg-gray-50 dark:bg-[#161619] text-gray-900 dark:text-gray-100 border border-gray-300 dark:border-[#35353f] focus:outline-none focus:border-accent select-text"
               />
             </div>

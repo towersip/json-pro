@@ -1260,7 +1260,7 @@ export function App() {
             status: 'error',
             currentVersion: '1.0.0',
             canAutoInstall: false,
-            releaseUrl: 'https://github.com/945967063/json-pro/releases',
+            releaseUrl: 'https://github.com/towersip/json-pro/releases',
             source: 'github-api',
             error: '自动更新仅在 macOS / Windows 桌面客户端中可用',
           })
@@ -1292,7 +1292,7 @@ export function App() {
           status: 'error',
           currentVersion: '1.0.0',
           canAutoInstall: false,
-          releaseUrl: 'https://github.com/945967063/json-pro/releases',
+          releaseUrl: 'https://github.com/towersip/json-pro/releases',
           source: 'github-api',
           error: err?.message || String(err) || '检查更新时发生未知错误',
         }

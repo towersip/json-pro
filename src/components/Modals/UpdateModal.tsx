@@ -124,7 +124,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                 版本检测与自动更新
               </h3>
               <p className="text-[11px] text-gray-500 dark:text-gray-400">
-                更新源：GitHub Releases (945967063/json-pro)
+                更新源：GitHub Releases (towersip/json-pro)
               </p>
             </div>
           </div>

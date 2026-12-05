@@ -269,7 +269,7 @@ export const desktopApi = {
         status: 'error',
         currentVersion: '1.0.0',
         canAutoInstall: false,
-        releaseUrl: 'https://github.com/945967063/json-pro/releases',
+        releaseUrl: 'https://github.com/towersip/json-pro/releases',
         source: 'github-api',
         error: '自动更新仅在 macOS / Windows 桌面客户端中可用',
       }

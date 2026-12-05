@@ -2,10 +2,10 @@
 //!
 //! Architecture:
 //! 1. Primary path: `tauri-plugin-updater` checking
-//!    `https://github.com/945967063/json-pro/releases/latest/download/latest.json`
+//!    `https://github.com/towersip/json-pro/releases/latest/download/latest.json`
 //!    with Ed25519 signature verification and seamless in-app download + install + restart.
 //! 2. Companion / Fallback path: GitHub Releases REST API
-//!    `https://api.github.com/repos/945967063/json-pro/releases/latest`
+//!    `https://api.github.com/repos/towersip/json-pro/releases/latest`
 //!    so version checks, release notes, and platform-matched installer downloads
 //!    still work gracefully even if `latest.json` or signing keys are not yet configured.
 
@@ -18,10 +18,10 @@ use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_updater::{Update, UpdaterExt};
 use tokio::sync::Mutex;
 
-pub const GITHUB_REPO_URL: &str = "https://github.com/945967063/json-pro";
-pub const GITHUB_RELEASES_PAGE: &str = "https://github.com/945967063/json-pro/releases";
+pub const GITHUB_REPO_URL: &str = "https://github.com/towersip/json-pro";
+pub const GITHUB_RELEASES_PAGE: &str = "https://github.com/towersip/json-pro/releases";
 pub const GITHUB_LATEST_API: &str =
-    "https://api.github.com/repos/945967063/json-pro/releases/latest";
+    "https://api.github.com/repos/towersip/json-pro/releases/latest";
 
 /// Compile-time override for updater public key (optional CI injection)
 const COMPILE_TIME_PUBKEY: Option<&str> = option_env!("TAURI_UPDATER_PUBKEY");

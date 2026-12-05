@@ -7,10 +7,10 @@
     "name": "lileyi",
     "email": "admin@lileyi.de"
   },
-  "homepage": "https://github.com/945967063/json-pro",
+  "homepage": "https://github.com/towersip/json-pro",
   "repository": {
     "type": "git",
-    "url": "https://github.com/945967063/json-pro.git"
+    "url": "https://github.com/towersip/json-pro.git"
   },
   "license": "MIT",
   "scripts": {

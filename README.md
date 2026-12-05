@@ -19,7 +19,7 @@
 ### 2. 🔄 GitHub Releases 版本检测与自动更新
 - **启动静默检测 + 手动检查**：应用启动 3 秒后自动检测 GitHub Releases 最新版本（可在更新弹窗中关闭或「跳过此版本」），亦可随时通过顶部菜单栏 `检查更新...`、底栏状态栏或 `关于` 弹窗触发。
 - **双模式更新引擎 (`src-tauri/src/updater.rs`)**：
-  - **签名自动更新模式（主链路）**：接入官方 `tauri-plugin-updater`，拉取 `https://github.com/945967063/json-pro/releases/latest/download/latest.json`，完成 Ed25519 数字签名校验、实时进度条下载、原地安装并一键重启生效。
+  - **签名自动更新模式（主链路）**：接入官方 `tauri-plugin-updater`，拉取 `https://github.com/towersip/json-pro/releases/latest/download/latest.json`，完成 Ed25519 数字签名校验、实时进度条下载、原地安装并一键重启生效。
   - **GitHub Releases API 兜底模式**：即使手工上传了未附带签名清单的 Release，也可自动识别新版本号、展示 Release Notes，并精准匹配当前平台（macOS ARM64/x64 `.dmg` 或 Windows `-setup.exe`）提供一键下载入口。
 
 ### 3. 🌲 四大多维专业视图与开发提效工具

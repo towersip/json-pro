@@ -24,7 +24,7 @@ export function generateSampleJson(sizeType: 'small' | 'medium' | 'large' | 'mas
         renderEngine: 'TanStack Virtualized DOM'
       },
       authors: [
-        { name: 'lileyi', role: 'Lead Architect', email: 'admin@lileyi.de', github: 'https://github.com/945967063' },
+        { name: 'lileyi', role: 'Lead Architect', email: 'admin@lileyi.de', github: 'https://github.com/towersip' },
         { name: 'Antigravity AI', role: 'AI Pair Programmer', active: true }
       ]
     }

@@ -167,7 +167,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({
               </button>
             )}
             <button
-              onClick={() => void desktopApi.openExternal('https://github.com/945967063/json-pro')}
+              onClick={() => void desktopApi.openExternal('https://github.com/towersip/json-pro')}
               className="flex-1 flex items-center justify-center space-x-1.5 px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 dark:bg-[#27272e] dark:hover:bg-[#32323c] text-gray-800 dark:text-gray-200 border border-gray-200 dark:border-[#383844] font-medium transition-colors"
             >
               <ExternalLink className="w-3.5 h-3.5 text-gray-500" />

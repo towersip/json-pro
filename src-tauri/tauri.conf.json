@@ -101,7 +101,7 @@
     "updater": {
       "pubkey": "",
       "endpoints": [
-        "https://github.com/945967063/json-pro/releases/latest/download/latest.json"
+        "https://github.com/towersip/json-pro/releases/latest/download/latest.json"
       ],
       "windows": {
         "installMode": "passive"
