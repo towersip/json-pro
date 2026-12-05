@@ -1,13 +1,10 @@
 import {
-  inspectJsonRange,
+  LargeFileSource,
   LargeJsonInspectResult,
-  LargeJsonRangeReader,
   LargeJsonRowsResult,
   LargeJsonSearchResult,
-  readJsonRows,
-  searchLargeJsonText,
-} from './largeJsonScanner'
-import { LargeFileSource, NodeCopyMode } from '../types'
+  NodeCopyMode,
+} from '../types'
 import { desktopApi } from './desktopApi'
 
 export type {
@@ -16,29 +13,17 @@ export type {
   LargeJsonRowsResult,
   LargeJsonSearchMatch,
   LargeJsonSearchResult,
-} from './largeJsonScanner'
+} from '../types'
 
 export const LARGE_FILE_THRESHOLD = 250 * 1024 * 1024
 export const LARGE_TREE_PAGE_SIZE = 200
 export const MAX_LARGE_NODE_COPY_BYTES = 32 * 1024 * 1024
 
-function createBrowserReader(file: File): LargeJsonRangeReader {
-  return {
-    size: file.size,
-    read: async (start, length) => {
-      const buffer = await file.slice(start, start + length).arrayBuffer()
-      return new Uint8Array(buffer)
-    },
+function requireDesktopFilePath(source: LargeFileSource): string {
+  if (!desktopApi.isDesktop() || !source.filePath) {
+    throw new Error('250MB+ 超大文件磁盘按需引擎仅在 macOS / Windows 桌面客户端中可用')
   }
-}
-
-function getBrowserSource(source: LargeFileSource): File {
-  if (!source.file) throw new Error('浏览器大文件句柄已失效，请重新打开文件')
-  return source.file
-}
-
-function isDesktopSource(source: LargeFileSource): source is LargeFileSource & { filePath: string } {
-  return Boolean(source.filePath && desktopApi.isDesktop())
+  return source.filePath
 }
 
 export async function inspectLargeJsonNode(
@@ -51,32 +36,21 @@ export async function inspectLargeJsonNode(
   rootPath = '$',
   rootKey: string | number = 'root'
 ): Promise<LargeJsonInspectResult> {
-  if (isDesktopSource(source)) {
-    const result = await desktopApi.inspectJsonNode(
-      source.filePath,
-      start,
-      end,
-      offset,
-      limit,
-      isJsonL,
-      rootPath,
-      rootKey
-    )
-    if (!result.success || !result.data) {
-      throw new Error(result.error || '无法扫描大文件 JSON 结构')
-    }
-    return result.data
-  }
-
-  return inspectJsonRange(createBrowserReader(getBrowserSource(source)), {
+  const filePath = requireDesktopFilePath(source)
+  const result = await desktopApi.inspectJsonNode(
+    filePath,
     start,
     end,
     offset,
     limit,
     isJsonL,
     rootPath,
-    rootKey,
-  })
+    rootKey
+  )
+  if (!result.success || !result.data) {
+    throw new Error(result.error || '无法扫描大文件 JSON 结构')
+  }
+  return result.data
 }
 
 export async function readLargeJsonRows(
@@ -89,32 +63,21 @@ export async function readLargeJsonRows(
   rootPath = '$',
   rootKey: string | number = 'root'
 ): Promise<LargeJsonRowsResult> {
-  if (isDesktopSource(source)) {
-    const result = await desktopApi.readJsonRows(
-      source.filePath,
-      start,
-      end,
-      offset,
-      limit,
-      isJsonL,
-      rootPath,
-      rootKey
-    )
-    if (!result.success || !result.data) {
-      throw new Error(result.error || '无法读取大文件表格数据')
-    }
-    return result.data
-  }
-
-  return readJsonRows(createBrowserReader(getBrowserSource(source)), {
+  const filePath = requireDesktopFilePath(source)
+  const result = await desktopApi.readJsonRows(
+    filePath,
     start,
     end,
     offset,
     limit,
     isJsonL,
     rootPath,
-    rootKey,
-  })
+    rootKey
+  )
+  if (!result.success || !result.data) {
+    throw new Error(result.error || '无法读取大文件表格数据')
+  }
+  return result.data
 }
 
 export async function readLargeJsonPreview(
@@ -123,14 +86,10 @@ export async function readLargeJsonPreview(
   length = 64 * 1024
 ): Promise<string> {
   const safeLength = Math.min(1024 * 1024, Math.max(1, length))
-  if (isDesktopSource(source)) {
-    const result = await desktopApi.readFileChunk(source.filePath, start, safeLength)
-    if (!result.success) throw new Error(result.error || '无法读取原文预览')
-    return result.data || ''
-  }
-
-  const data = await createBrowserReader(getBrowserSource(source)).read(start, safeLength)
-  return new TextDecoder('utf-8', { fatal: false }).decode(data)
+  const filePath = requireDesktopFilePath(source)
+  const result = await desktopApi.readFileChunk(filePath, start, safeLength)
+  if (!result.success) throw new Error(result.error || '无法读取原文预览')
+  return result.data || ''
 }
 
 export async function readLargeJsonNodeText(
@@ -152,14 +111,10 @@ export async function readLargeJsonNodeText(
 
   let rawText = ''
   if (byteLength > 0) {
-    if (isDesktopSource(source)) {
-      const result = await desktopApi.readFileChunk(source.filePath, start, byteLength)
-      if (!result.success) throw new Error(result.error || '读取节点数据失败')
-      rawText = result.data || ''
-    } else {
-      const data = await createBrowserReader(getBrowserSource(source)).read(start, byteLength)
-      rawText = new TextDecoder('utf-8', { fatal: false }).decode(data)
-    }
+    const filePath = requireDesktopFilePath(source)
+    const result = await desktopApi.readFileChunk(filePath, start, byteLength)
+    if (!result.success) throw new Error(result.error || '读取节点数据失败')
+    rawText = result.data || ''
   }
 
   // Reformat smaller slices cleanly; keep multi-MB slices raw to avoid redundant full AST clones.
@@ -190,23 +145,11 @@ export async function readLargeJsonNodeText(
 }
 
 export async function saveLargeFile(source: LargeFileSource, defaultName: string): Promise<boolean> {
-  if (isDesktopSource(source)) {
-    const dialogRes = await desktopApi.saveFileDialog(defaultName)
-    if (dialogRes.canceled || !dialogRes.filePath) return false
-    const result = await desktopApi.copyFile(source.filePath, dialogRes.filePath)
-    if (!result.success) throw new Error(result.error || '导出大文件失败')
-    return true
-  }
-
-  const file = getBrowserSource(source)
-  const url = URL.createObjectURL(file)
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = defaultName
-  document.body.appendChild(anchor)
-  anchor.click()
-  document.body.removeChild(anchor)
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  const filePath = requireDesktopFilePath(source)
+  const dialogRes = await desktopApi.saveFileDialog(defaultName)
+  if (dialogRes.canceled || !dialogRes.filePath) return false
+  const result = await desktopApi.copyFile(filePath, dialogRes.filePath)
+  if (!result.success) throw new Error(result.error || '导出大文件失败')
   return true
 }
 
@@ -215,13 +158,10 @@ export async function searchLargeJsonFile(
   query: string,
   options: { caseSensitive?: boolean; isRegex?: boolean; maxMatches?: number } = {}
 ): Promise<LargeJsonSearchResult> {
-  if (isDesktopSource(source)) {
-    const result = await desktopApi.searchLargeFile(source.filePath, query, options)
-    if (!result.success || !result.data) {
-      throw new Error(result.error || '大文件搜索失败')
-    }
-    return result.data
+  const filePath = requireDesktopFilePath(source)
+  const result = await desktopApi.searchLargeFile(filePath, query, options)
+  if (!result.success || !result.data) {
+    throw new Error(result.error || '大文件搜索失败')
   }
-
-  return searchLargeJsonText(createBrowserReader(getBrowserSource(source)), query, options)
+  return result.data
 }

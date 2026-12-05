@@ -131,8 +131,7 @@ export interface TabItem {
 }
 
 export interface LargeFileSource {
-  filePath?: string
-  file?: File
+  filePath: string
   fileSize: number
   isJsonL: boolean
 }
@@ -170,3 +169,48 @@ export interface ToastMessage {
 }
 
 export type SchemaLanguage = 'typescript' | 'json-schema' | 'go'
+
+export type LargeJsonValueType = 'object' | 'array' | 'string' | 'number' | 'boolean' | 'null'
+
+export interface LargeJsonNode {
+  key: string | number
+  path: string
+  type: LargeJsonValueType
+  start: number
+  end: number
+  size: number
+  childCount?: number
+  value?: string | number | boolean | null
+  preview?: string
+  isExpandable: boolean
+}
+
+export interface LargeJsonInspectResult {
+  root: LargeJsonNode
+  children: LargeJsonNode[]
+  totalChildren: number
+  totalChildrenKnown: boolean
+  offset: number
+  limit: number
+  hasMore: boolean
+}
+
+export interface LargeJsonRowsResult {
+  rows: any[]
+  columns: string[]
+  totalRows: number
+  totalRowsKnown: boolean
+}
+
+export interface LargeJsonSearchMatch {
+  offset: number
+  length: number
+  lineNumber: number
+  snippet: string
+}
+
+export interface LargeJsonSearchResult {
+  matches: LargeJsonSearchMatch[]
+  scannedBytes: number
+  truncated: boolean
+}

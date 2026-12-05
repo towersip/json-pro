@@ -7,7 +7,7 @@ import type {
   LargeJsonInspectResult,
   LargeJsonRowsResult,
   LargeJsonSearchResult,
-} from './largeJsonScanner'
+} from '../types'
 
 export interface SystemInfo {
   platform: string

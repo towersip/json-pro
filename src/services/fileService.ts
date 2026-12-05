@@ -36,15 +36,9 @@ export function isLargeFileSize(size: number): boolean {
   return Number.isFinite(size) && size > LARGE_FILE_THRESHOLD
 }
 
-function createLargeSource(
-  filePath: string | undefined,
-  file: File | undefined,
-  size: number,
-  isJsonL: boolean
-): LargeFileSource {
+function createLargeSource(filePath: string, size: number, isJsonL: boolean): LargeFileSource {
   return {
     filePath,
-    file,
     fileSize: size,
     isJsonL,
   }
@@ -138,14 +132,7 @@ export async function openFiles(): Promise<OpenFileData[]> {
 export async function readBrowserFile(file: File): Promise<OpenFileData> {
   const isJsonL = isJsonLinesFile(file.name)
   if (isLargeFileSize(file.size)) {
-    return {
-      fileName: file.name,
-      content: '',
-      size: file.size,
-      isJsonL,
-      isLargeFile: true,
-      largeSource: createLargeSource(undefined, file, file.size, isJsonL),
-    }
+    throw new Error('该文件超过 250 MB，请使用 JSON Pro macOS / Windows 桌面端以启用 Rust 磁盘流式引擎')
   }
   const content = await file.text()
   return {
@@ -179,7 +166,7 @@ export async function openFileFromPath(filePath: string): Promise<OpenFileData> 
       size: fileStats.size,
       isJsonL,
       isLargeFile: true,
-      largeSource: createLargeSource(filePath, undefined, fileStats.size, isJsonL),
+      largeSource: createLargeSource(filePath, fileStats.size, isJsonL),
     }
   }
 

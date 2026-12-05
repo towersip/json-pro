@@ -237,7 +237,7 @@ const LargeJsonTreeComponent: React.FC<LargeJsonTreeProps> = ({
     }
     nodeRegistryRef.current.set('$', seed)
     void loadPage(seed, 0)
-  }, [loadPage, source.filePath, source.file, source.fileSize, source.isJsonL])
+  }, [loadPage, source.filePath, source.fileSize, source.isJsonL])
 
   const getNode = useCallback((node: LargeJsonNode): LargeJsonNode => {
     return nodeRegistryRef.current.get(node.path) || node
