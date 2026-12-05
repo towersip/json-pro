@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertCircle, Database, FileCode2, Loader2, ShieldCheck } from 'lucide-react'
-import { CandidateArray, LargeFileSource, ViewMode, VirtualTreeNode } from '../../types'
+import { CandidateArray, LargeFileSource, NodeCopyMode, ViewMode, VirtualTreeNode } from '../../types'
 import { JsonTableView } from '../TableView/JsonTableView'
 import { VirtualJsonTree } from '../TreeView/VirtualJsonTree'
 import { formatFileSize } from '../../services/fileService'
 import {
   inspectLargeJsonNode,
   LARGE_TREE_PAGE_SIZE,
+  readLargeJsonNodeText,
   readLargeJsonPreview,
   readLargeJsonRows,
 } from '../../services/largeJsonService'
@@ -76,6 +77,7 @@ function createPageNode(parent: LargeJsonNode, offset: number, count: number, to
     isExpandable: true,
     parentId: parent.path,
     isChunk: true,
+    isPlaceholder: true,
     chunkRange: [offset, end],
     childCountKnown: totalKnown,
     range: [parent.start, parent.end],
@@ -353,6 +355,19 @@ const LargeJsonTreeComponent: React.FC<LargeJsonTreeProps> = ({ source, title, f
     }
   }, [source, viewMode])
 
+  const handleCopyNodeJson = useCallback(
+    async (node: VirtualTreeNode, mode: NodeCopyMode): Promise<string> => {
+      if (node.isPlaceholder) {
+        throw new Error('请先点击展开加载该分页后再复制具体节点')
+      }
+      if (!node.range) {
+        throw new Error('当前节点不支持读取字节范围')
+      }
+      return readLargeJsonNodeText(source, node.range[0], node.range[1], mode, node.key)
+    },
+    [source]
+  )
+
   if (!root) {
     return (
       <div className="h-full flex flex-col items-center justify-center gap-3 text-gray-500 dark:text-gray-400">
@@ -432,7 +447,11 @@ const LargeJsonTreeComponent: React.FC<LargeJsonTreeProps> = ({ source, title, f
         </div>
       )}
       <div className="flex-1 min-h-0">
-        <VirtualJsonTree nodes={visibleNodes} onToggleNode={handleToggleNode} />
+        <VirtualJsonTree
+          nodes={visibleNodes}
+          onToggleNode={handleToggleNode}
+          onCopyNodeJson={handleCopyNodeJson}
+        />
       </div>
     </div>
   )

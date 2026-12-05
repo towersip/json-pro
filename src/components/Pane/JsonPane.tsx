@@ -1,6 +1,6 @@
 import React, { Suspense } from 'react'
 import { AlertCircle, Loader2 } from 'lucide-react'
-import { TabItem, SearchOptions, VirtualTreeNode } from '../../types'
+import { TabItem, SearchOptions, VirtualTreeNode, NodeCopyMode } from '../../types'
 import { SearchBar } from '../SearchBar/SearchBar'
 import { VirtualJsonTree } from '../TreeView/VirtualJsonTree'
 import { JsonTableView } from '../TableView/JsonTableView'
@@ -27,6 +27,7 @@ interface JsonPaneProps {
   onExecuteJsonPath: (p: string) => void
   onResetJsonPath: () => void
   onFilterPath: (path: string) => void
+  onCopyNodeJson?: (node: VirtualTreeNode, mode: NodeCopyMode) => Promise<string>
   onEditorChange: (text: string) => void
   onFormat: () => void
   onSelectTableArrayKey: (key: string) => void
@@ -47,6 +48,7 @@ export const JsonPaneComponent: React.FC<JsonPaneProps> = ({
   onExecuteJsonPath,
   onResetJsonPath,
   onFilterPath,
+  onCopyNodeJson,
   onEditorChange,
   onFormat,
   onSelectTableArrayKey,
@@ -126,6 +128,7 @@ export const JsonPaneComponent: React.FC<JsonPaneProps> = ({
               nodes={tab.flatNodes}
               onToggleNode={onToggleNode}
               onFilterPath={onFilterPath}
+              onCopyNodeJson={onCopyNodeJson}
               selectedPath={tab.flatNodes.filter((node) => node.isMatched)[tab.searchMatchIndex ?? 0]?.path}
               searchQuery={tab.searchQuery}
               searchOptions={tab.searchOptions}

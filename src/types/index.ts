@@ -7,6 +7,8 @@ export type JsonValueType =
   | 'array' 
   | 'chunk'
 
+export type NodeCopyMode = 'formatted' | 'minified' | 'wrapped' | 'value'
+
 export interface VirtualTreeNode {
   id: string
   path: string
@@ -20,6 +22,7 @@ export interface VirtualTreeNode {
   parentId: string | null
   rawStringPreview?: string
   isChunk?: boolean
+  isPlaceholder?: boolean
   chunkRange?: [number, number]
   isMatched?: boolean
   matchType?: 'key' | 'value' | 'path'

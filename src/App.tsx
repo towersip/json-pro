@@ -5,7 +5,7 @@ import { StatusBar } from './components/Footer/StatusBar'
 import { GenerateSampleModal } from './components/Modals/GenerateSampleModal'
 import { ExportModal } from './components/Modals/ExportModal'
 import { AboutModal } from './components/Modals/AboutModal'
-import { TabItem, ViewMode, SearchOptions, VirtualTreeNode } from './types'
+import { TabItem, ViewMode, SearchOptions, VirtualTreeNode, NodeCopyMode } from './types'
 import { getFileName, isJsonLinesFile, isLargeFileSize, openFile, openFileFromPath as readFileFromPath } from './services/fileService'
 import { saveLargeFile } from './services/largeJsonService'
 import { generateSampleJson } from './services/sampleDataService'
@@ -27,6 +27,9 @@ export function App() {
   const requestSequenceRef = useRef(0)
   const latestRequestRef = useRef(new Map<string, number>())
   const exportResolversRef = useRef(
+    new Map<number, { resolve: (content: string) => void; reject: (error: Error) => void }>()
+  )
+  const nodeJsonResolversRef = useRef(
     new Map<number, { resolve: (content: string) => void; reject: (error: Error) => void }>()
   )
 
@@ -167,6 +170,18 @@ export function App() {
               : tab
           )
         )
+      } else if (type === 'NODE_JSON_RESULT') {
+        const resolver = nodeJsonResolversRef.current.get(requestId)
+        if (resolver) {
+          nodeJsonResolversRef.current.delete(requestId)
+          resolver.resolve(payload.content)
+        }
+      } else if (type === 'NODE_JSON_ERROR') {
+        const resolver = nodeJsonResolversRef.current.get(requestId)
+        if (resolver) {
+          nodeJsonResolversRef.current.delete(requestId)
+          resolver.reject(new Error(payload.error || '复制节点 JSON 失败'))
+        }
       } else if (type === 'EXPORT_CONTENT_RESULT') {
         const resolver = exportResolversRef.current.get(requestId)
         if (resolver) {
@@ -240,6 +255,14 @@ export function App() {
     })
 
     return () => {
+      for (const resolver of exportResolversRef.current.values()) {
+        resolver.reject(new Error('解析引擎已重启'))
+      }
+      exportResolversRef.current.clear()
+      for (const resolver of nodeJsonResolversRef.current.values()) {
+        resolver.reject(new Error('解析引擎已重启'))
+      }
+      nodeJsonResolversRef.current.clear()
       worker.terminate()
       if (parserWorkerRef.current === worker) parserWorkerRef.current = null
     }
@@ -279,6 +302,32 @@ export function App() {
       payload: { tabId, requestId, rawText, isJsonL, fileSize: fileSize ?? rawText.length },
     })
   }, [createWorkerRequest])
+
+  const requestNodeJson = useCallback(
+    (tabId: string, node: VirtualTreeNode, mode: NodeCopyMode): Promise<string> => {
+      const targetTab = tabsRef.current.find((t) => t.id === tabId)
+      const requestId = createWorkerRequest(`nodeJson:${tabId}`)
+      return new Promise((resolve, reject) => {
+        if (!parserWorkerRef.current) {
+          reject(new Error('解析引擎尚未就绪'))
+          return
+        }
+        nodeJsonResolversRef.current.set(requestId, { resolve, reject })
+        parserWorkerRef.current.postMessage({
+          type: 'GET_NODE_JSON',
+          payload: {
+            tabId,
+            path: node.path,
+            mode,
+            key: node.key,
+            isFiltered: Boolean(targetTab?.isFiltered),
+            requestId,
+          },
+        })
+      })
+    },
+    [createWorkerRequest]
+  )
 
   const requestExportContent = useCallback(
     (tabId: string, format: ExportFormat, scope: ExportScope): Promise<string> => {
@@ -614,12 +663,27 @@ export function App() {
     handleExecuteJsonPathForTab(targetTabId, '')
   }, [handleExecuteJsonPathForTab])
 
+  // Keep latest tabs accessible in async file-open callbacks without tearing down IPC listeners
+  const tabsRef = useRef<TabItem[]>(tabs)
+  tabsRef.current = tabs
+  const openingFilePathsRef = useRef<Set<string>>(new Set())
+
   // Open a file from file path (Double click in Finder / OS file association / Drop)
   const openFileFromPath = useCallback(async (filePath: string) => {
     if (!filePath) return
+    const existingBeforeRead = tabsRef.current.find((tab) => tab.filePath === filePath)
+    if (existingBeforeRead) {
+      setActiveTabId(existingBeforeRead.id)
+      return
+    }
+    if (openingFilePathsRef.current.has(filePath)) {
+      return
+    }
+
+    openingFilePathsRef.current.add(filePath)
     try {
       const fileData = await readFileFromPath(filePath)
-      const existingTab = tabs.find((tab) => tab.filePath === filePath)
+      const existingTab = tabsRef.current.find((tab) => tab.filePath === filePath)
       if (existingTab) {
         setActiveTabId(existingTab.id)
         return
@@ -670,6 +734,9 @@ export function App() {
       }
 
       setTabs((prev) => {
+        if (prev.some((tab) => tab.filePath === fileData.filePath)) {
+          return prev
+        }
         if (prev.length === 0 || (prev.length === 1 && prev[0].title === 'welcome.json')) {
           return [newTab]
         }
@@ -681,13 +748,16 @@ export function App() {
       }
     } catch (err) {
       console.error('Failed to open file from path:', err)
+    } finally {
+      openingFilePathsRef.current.delete(filePath)
     }
-  }, [tabs, parseTabContent])
+  }, [parseTabContent])
 
   // Stable refs for menu actions
   const menuActionsRef = useRef({
     handleNewTab,
     handleChangeViewModeForTab,
+    openFileFromPath,
     setIsAboutModalOpen,
     setIsExportModalOpen,
     setIsSampleModalOpen,
@@ -698,6 +768,7 @@ export function App() {
     menuActionsRef.current = {
       handleNewTab,
       handleChangeViewModeForTab,
+      openFileFromPath,
       setIsAboutModalOpen,
       setIsExportModalOpen,
       setIsSampleModalOpen,
@@ -720,7 +791,7 @@ export function App() {
 
     // 2. Listen for OS double click / Open with while app is running
     const cleanupDrop = window.electronAPI.onFileDrop((filePath) => {
-      openFileFromPath(filePath)
+      menuActionsRef.current.openFileFromPath(filePath)
     })
 
     // 3. Handshake with main process: signal that React is ready and flush startup files
@@ -728,7 +799,7 @@ export function App() {
       window.electronAPI.signalRendererReady().then((launchFiles) => {
         if (launchFiles && launchFiles.length > 0) {
           for (const f of launchFiles) {
-            openFileFromPath(f)
+            menuActionsRef.current.openFileFromPath(f)
           }
         }
       }).catch(() => {})
@@ -756,7 +827,7 @@ export function App() {
       cleanupSample?.()
       cleanupSwitchView?.()
     }
-  }, [openFileFromPath])
+  }, [])
 
   // Handle Drag & Drop in Web View
   useEffect(() => {
@@ -953,6 +1024,7 @@ export function App() {
             onExecuteJsonPath={(p) => handleExecuteJsonPathForTab(activeTab.id, p)}
             onResetJsonPath={() => handleResetJsonPathForTab(activeTab.id)}
             onFilterPath={(path) => handleExecuteJsonPathForTab(activeTab.id, path)}
+            onCopyNodeJson={(node, mode) => requestNodeJson(activeTab.id, node, mode)}
             onEditorChange={(text) => handleEditorChangeForTab(activeTab.id, text)}
             onFormat={() => parseTabContent(activeTab.id, activeTab.rawText, activeTab.isJsonL)}
             onSelectTableArrayKey={(key) => handleSelectTableArrayKeyForTab(activeTab.id, key)}

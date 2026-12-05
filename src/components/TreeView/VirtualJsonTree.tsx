@@ -7,24 +7,48 @@ import {
   Check,
   Code,
   Filter,
-  Layers
+  Layers,
+  Braces,
+  MoreHorizontal,
+  Loader2,
+  AlertCircle
 } from 'lucide-react'
-import { SearchOptions, VirtualTreeNode } from '../../types'
+import { NodeCopyMode, SearchOptions, VirtualTreeNode } from '../../types'
+import { copyTextToClipboard } from '../../services/fileService'
 import { TypeBadge } from '../Common/TypeBadge'
 
 interface VirtualJsonTreeProps {
   nodes: VirtualTreeNode[]
   onToggleNode: (node: VirtualTreeNode) => void
   onFilterPath?: (path: string) => void
+  onCopyNodeJson?: (node: VirtualTreeNode, mode: NodeCopyMode) => Promise<string>
   selectedPath?: string
   searchQuery?: string
   searchOptions?: SearchOptions
+}
+
+function isContainerNode(node: VirtualTreeNode): boolean {
+  return node.type === 'object' || node.type === 'array' || node.type === 'chunk'
+}
+
+function resolveLocalPrimitiveText(node: VirtualTreeNode, mode: NodeCopyMode): string | null {
+  if (isContainerNode(node) || node.isChunk || node.isPlaceholder || node.value === undefined) {
+    return null
+  }
+  if (mode === 'value') {
+    return String(node.value)
+  }
+  if (mode === 'wrapped' && typeof node.key === 'string') {
+    return JSON.stringify({ [node.key]: node.value }, null, 2)
+  }
+  return JSON.stringify(node.value)
 }
 
 export const VirtualJsonTreeComponent: React.FC<VirtualJsonTreeProps> = ({
   nodes,
   onToggleNode,
   onFilterPath,
+  onCopyNodeJson,
   selectedPath,
   searchQuery,
   searchOptions = {
@@ -37,7 +61,11 @@ export const VirtualJsonTreeComponent: React.FC<VirtualJsonTreeProps> = ({
   const parentRef = useRef<HTMLDivElement>(null)
   const [hoveredPath, setHoveredPath] = useState<string | null>(null)
   const [copiedType, setCopiedType] = useState<{ path: string; action: string } | null>(null)
+  const [copyingKey, setCopyingKey] = useState<string | null>(null)
+  const [copyFeedback, setCopyFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; node: VirtualTreeNode } | null>(null)
   const [activeBreadcrumbPath, setActiveBreadcrumbPath] = useState<string>('$')
+  const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // TanStack Virtualizer
   const rowVirtualizer = useVirtualizer({
@@ -53,12 +81,108 @@ export const VirtualJsonTreeComponent: React.FC<VirtualJsonTreeProps> = ({
     if (index >= 0) rowVirtualizer.scrollToIndex(index, { align: 'center' })
   }, [nodes, rowVirtualizer, selectedPath])
 
-  // Copy helper
-  const handleCopy = useCallback((text: string, path: string, action: string, e: React.MouseEvent) => {
-    e.stopPropagation()
-    navigator.clipboard.writeText(text)
-    setCopiedType({ path, action })
-    setTimeout(() => setCopiedType(null), 1800)
+  const scheduleFeedbackClear = useCallback((durationMs: number) => {
+    if (feedbackTimerRef.current !== null) {
+      clearTimeout(feedbackTimerRef.current)
+    }
+    feedbackTimerRef.current = setTimeout(() => {
+      feedbackTimerRef.current = null
+      setCopiedType(null)
+      setCopyFeedback(null)
+    }, durationMs)
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      if (feedbackTimerRef.current !== null) {
+        clearTimeout(feedbackTimerRef.current)
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!contextMenu) return
+    const closeMenu = () => setContextMenu(null)
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setContextMenu(null)
+    }
+    window.addEventListener('mousedown', closeMenu)
+    window.addEventListener('keydown', handleKeyDown)
+    window.addEventListener('scroll', closeMenu, true)
+    return () => {
+      window.removeEventListener('mousedown', closeMenu)
+      window.removeEventListener('keydown', handleKeyDown)
+      window.removeEventListener('scroll', closeMenu, true)
+    }
+  }, [contextMenu])
+
+  // Copy plain text helper
+  const handleCopy = useCallback(
+    async (text: string, path: string, action: string, e?: React.MouseEvent, toastText?: string) => {
+      e?.stopPropagation()
+      try {
+        await copyTextToClipboard(text)
+        setCopiedType({ path, action })
+        setCopyFeedback({ type: 'success', text: toastText || '已复制到剪贴板' })
+        scheduleFeedbackClear(1800)
+      } catch (err: any) {
+        setCopyFeedback({ type: 'error', text: err?.message || '复制失败' })
+        scheduleFeedbackClear(3000)
+      }
+    },
+    [scheduleFeedbackClear]
+  )
+
+  const handleCopyNode = useCallback(
+    async (node: VirtualTreeNode, mode: NodeCopyMode, action: string, e?: React.MouseEvent) => {
+      e?.stopPropagation()
+      if (node.isPlaceholder) {
+        setCopyFeedback({ type: 'error', text: '请先点击展开加载该分页后再复制具体节点' })
+        scheduleFeedbackClear(2600)
+        return
+      }
+
+      const activeKey = `${node.path}:${action}`
+      setCopyingKey(activeKey)
+      try {
+        const localText = resolveLocalPrimitiveText(node, mode)
+        let text: string
+        if (localText !== null) {
+          text = localText
+        } else if (onCopyNodeJson) {
+          text = await onCopyNodeJson(node, mode)
+        } else {
+          throw new Error('当前节点暂不支持读取 JSON 内容')
+        }
+
+        await copyTextToClipboard(text)
+        setCopiedType({ path: node.path, action })
+        const label =
+          mode === 'minified'
+            ? '压缩 JSON'
+            : mode === 'wrapped'
+            ? '含键名 JSON'
+            : mode === 'value'
+            ? '数值'
+            : 'JSON'
+        setCopyFeedback({ type: 'success', text: `已复制 ${node.path} 的${label}` })
+        scheduleFeedbackClear(1800)
+      } catch (err: any) {
+        setCopyFeedback({ type: 'error', text: err?.message || '复制节点 JSON 失败' })
+        scheduleFeedbackClear(3200)
+      } finally {
+        setCopyingKey((current) => (current === activeKey ? null : current))
+      }
+    },
+    [onCopyNodeJson, scheduleFeedbackClear]
+  )
+
+  const openContextMenu = useCallback((x: number, y: number, node: VirtualTreeNode) => {
+    const menuWidth = 224
+    const menuHeight = 250
+    const clampedX = Math.max(8, Math.min(x, window.innerWidth - menuWidth - 8))
+    const clampedY = Math.max(8, Math.min(y, window.innerHeight - menuHeight - 8))
+    setContextMenu({ x: clampedX, y: clampedY, node })
   }, [])
 
   // Pre-compiled Search Regex for high-performance highlight without repeated RegExp allocation in render loop
@@ -149,6 +273,9 @@ export const VirtualJsonTreeComponent: React.FC<VirtualJsonTreeProps> = ({
 
             const isHovered = hoveredPath === node.path
             const isSelected = selectedPath === node.path
+            const isContainer = isContainerNode(node)
+            const isNodeCopied = copiedType?.path === node.path
+            const isNodeCopying = copyingKey?.startsWith(`${node.path}:`) ?? false
             const indentPadding = node.depth * 20 + 8
             const childCountLabel = node.childCountKnown === false ? '?' : node.childCount
 
@@ -156,10 +283,18 @@ export const VirtualJsonTreeComponent: React.FC<VirtualJsonTreeProps> = ({
               <div
                 key={node.id}
                 onClick={() => {
+                  setContextMenu(null)
                   setActiveBreadcrumbPath(node.path)
                   if (node.isExpandable) {
                     onToggleNode(node)
                   }
+                }}
+                onContextMenu={(e) => {
+                  if (node.isPlaceholder) return
+                  e.preventDefault()
+                  e.stopPropagation()
+                  setActiveBreadcrumbPath(node.path)
+                  openContextMenu(e.clientX, e.clientY, node)
                 }}
                 onMouseEnter={() => setHoveredPath(node.path)}
                 onMouseLeave={() => setHoveredPath(null)}
@@ -268,60 +403,242 @@ export const VirtualJsonTreeComponent: React.FC<VirtualJsonTreeProps> = ({
                 </div>
 
                 {/* Hover Quick Actions Bar */}
-                <div
-                  onClick={(e) => e.stopPropagation()}
-                  className="flex items-center space-x-1 opacity-0 group-hover:opacity-100 transition-opacity bg-white dark:bg-[#28282c] px-2 py-0.5 rounded-md border border-gray-300 dark:border-[#383840] shadow-sm ml-2 flex-shrink-0"
-                >
-                  <button
-                    onClick={(e) =>
-                      handleCopy(
-                        node.value !== undefined
-                          ? typeof node.value === 'object'
-                            ? JSON.stringify(node.value, null, 2)
-                            : String(node.value)
-                          : String(node.key),
-                        node.path,
-                        'val',
-                        e
-                      )
-                    }
-                    title="复制数值 (Value)"
-                    className="p-1 hover:bg-black/5 dark:hover:bg-white/10 rounded text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200"
+                {!node.isPlaceholder && (
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className={`flex items-center space-x-1 transition-opacity bg-white dark:bg-[#28282c] px-2 py-0.5 rounded-md border border-gray-300 dark:border-[#383840] shadow-sm ml-2 flex-shrink-0 ${
+                      isNodeCopied || isNodeCopying || contextMenu?.node.path === node.path
+                        ? 'opacity-100'
+                        : 'opacity-0 group-hover:opacity-100'
+                    }`}
                   >
-                    {copiedType?.path === node.path && copiedType.action === 'val' ? (
-                      <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                    {isContainer ? (
+                      <button
+                        onClick={(e) => void handleCopyNode(node, 'formatted', 'json', e)}
+                        title="复制当前子级下的 JSON（格式化）"
+                        className="flex items-center space-x-1 px-1.5 py-0.5 hover:bg-black/5 dark:hover:bg-white/10 rounded text-[11px] text-gray-600 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white"
+                      >
+                        {copyingKey === `${node.path}:json` ? (
+                          <Loader2 className="w-3 h-3 animate-spin text-blue-500" />
+                        ) : copiedType?.path === node.path && copiedType.action === 'json' ? (
+                          <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                        ) : (
+                          <Braces className="w-3 h-3 text-blue-600 dark:text-blue-400" />
+                        )}
+                        <span
+                          className={
+                            copiedType?.path === node.path && copiedType.action === 'json'
+                              ? 'text-emerald-600 dark:text-emerald-400 font-medium'
+                              : ''
+                          }
+                        >
+                          {copiedType?.path === node.path && copiedType.action === 'json' ? '已复制' : '复制 JSON'}
+                        </span>
+                      </button>
                     ) : (
-                      <Copy className="w-3 h-3" />
-                    )}
-                  </button>
+                      <>
+                        <button
+                          onClick={(e) => void handleCopyNode(node, 'value', 'val', e)}
+                          title="复制数值 (Value)"
+                          className="p-1 hover:bg-black/5 dark:hover:bg-white/10 rounded text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200"
+                        >
+                          {copyingKey === `${node.path}:val` ? (
+                            <Loader2 className="w-3 h-3 animate-spin text-blue-500" />
+                          ) : copiedType?.path === node.path && copiedType.action === 'val' ? (
+                            <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                          ) : (
+                            <Copy className="w-3 h-3" />
+                          )}
+                        </button>
 
-                  <button
-                    onClick={(e) => handleCopy(node.path, node.path, 'path', e)}
-                    title="复制 JSONPath 路径"
-                    className="p-1 hover:bg-black/5 dark:hover:bg-white/10 rounded text-gray-500 hover:text-blue-600 dark:text-gray-400 dark:hover:text-blue-300"
-                  >
-                    {copiedType?.path === node.path && copiedType.action === 'path' ? (
-                      <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-                    ) : (
-                      <Code className="w-3 h-3" />
+                        <button
+                          onClick={(e) => void handleCopyNode(node, 'formatted', 'json', e)}
+                          title="复制该字段 JSON 值"
+                          className="p-1 hover:bg-black/5 dark:hover:bg-white/10 rounded text-gray-500 hover:text-blue-600 dark:text-gray-400 dark:hover:text-blue-300"
+                        >
+                          {copyingKey === `${node.path}:json` ? (
+                            <Loader2 className="w-3 h-3 animate-spin text-blue-500" />
+                          ) : copiedType?.path === node.path && copiedType.action === 'json' ? (
+                            <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                          ) : (
+                            <Braces className="w-3 h-3" />
+                          )}
+                        </button>
+                      </>
                     )}
-                  </button>
 
-                  {onFilterPath && (
                     <button
-                      onClick={() => onFilterPath(node.path)}
-                      title="以此路径为根过滤 (JSONPath)"
-                      className="p-1 hover:bg-black/5 dark:hover:bg-white/10 rounded text-gray-500 hover:text-indigo-600 dark:text-gray-400 dark:hover:text-indigo-300"
+                      onClick={(e) => void handleCopy(node.path, node.path, 'path', e, `已复制路径 ${node.path}`)}
+                      title="复制 JSONPath 路径"
+                      className="p-1 hover:bg-black/5 dark:hover:bg-white/10 rounded text-gray-500 hover:text-blue-600 dark:text-gray-400 dark:hover:text-blue-300"
                     >
-                      <Filter className="w-3 h-3" />
+                      {copiedType?.path === node.path && copiedType.action === 'path' ? (
+                        <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                      ) : (
+                        <Code className="w-3 h-3" />
+                      )}
                     </button>
-                  )}
-                </div>
+
+                    {onFilterPath && !node.isChunk && (
+                      <button
+                        onClick={() => onFilterPath(node.path)}
+                        title="以此路径为根过滤 (JSONPath)"
+                        className="p-1 hover:bg-black/5 dark:hover:bg-white/10 rounded text-gray-500 hover:text-indigo-600 dark:text-gray-400 dark:hover:text-indigo-300"
+                      >
+                        <Filter className="w-3 h-3" />
+                      </button>
+                    )}
+
+                    <button
+                      onMouseDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        if (contextMenu?.node.path === node.path) {
+                          setContextMenu(null)
+                          return
+                        }
+                        const rect = e.currentTarget.getBoundingClientRect()
+                        openContextMenu(rect.right - 220, rect.bottom + 4, node)
+                      }}
+                      title="更多复制操作"
+                      className="p-1 hover:bg-black/5 dark:hover:bg-white/10 rounded text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200"
+                    >
+                      <MoreHorizontal className="w-3 h-3" />
+                    </button>
+                  </div>
+                )}
               </div>
             )
           })}
         </div>
       </div>
+
+      {/* Feedback Toast */}
+      {copyFeedback && (
+        <div
+          className={`fixed bottom-14 right-4 z-40 flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs shadow-lg border backdrop-blur-sm select-none ${
+            copyFeedback.type === 'error'
+              ? 'bg-rose-50/95 dark:bg-rose-950/90 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-200'
+              : 'bg-emerald-50/95 dark:bg-emerald-950/90 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-200'
+          }`}
+        >
+          {copyFeedback.type === 'error' ? (
+            <AlertCircle className="w-3.5 h-3.5 flex-shrink-0" />
+          ) : (
+            <Check className="w-3.5 h-3.5 flex-shrink-0" />
+          )}
+          <span className="max-w-xs truncate">{copyFeedback.text}</span>
+        </div>
+      )}
+
+      {/* Node Context Menu */}
+      {contextMenu && (
+        <div
+          onMouseDown={(e) => e.stopPropagation()}
+          style={{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }}
+          className="fixed z-50 w-56 bg-white dark:bg-[#252529] border border-gray-200 dark:border-[#383842] rounded-xl shadow-2xl py-1.5 text-xs text-gray-700 dark:text-gray-200 select-none"
+        >
+          <div className="px-3 py-1 text-[10px] font-mono text-gray-400 dark:text-gray-500 truncate border-b border-gray-100 dark:border-[#32323a] mb-1">
+            {contextMenu.node.path}
+          </div>
+
+          <button
+            onClick={() => {
+              const target = contextMenu.node
+              setContextMenu(null)
+              void handleCopyNode(target, 'formatted', 'json')
+            }}
+            className="w-full px-3 py-1.5 text-left hover:bg-blue-50 dark:hover:bg-blue-500/15 flex items-center space-x-2"
+          >
+            <Braces className="w-3.5 h-3.5 text-blue-500" />
+            <span>复制子级 JSON（格式化）</span>
+          </button>
+
+          <button
+            onClick={() => {
+              const target = contextMenu.node
+              setContextMenu(null)
+              void handleCopyNode(target, 'minified', 'minified')
+            }}
+            className="w-full px-3 py-1.5 text-left hover:bg-blue-50 dark:hover:bg-blue-500/15 flex items-center space-x-2"
+          >
+            <Code className="w-3.5 h-3.5 text-indigo-500" />
+            <span>复制子级 JSON（压缩）</span>
+          </button>
+
+          {contextMenu.node.path !== '$' &&
+            !contextMenu.node.isChunk &&
+            typeof contextMenu.node.key === 'string' && (
+              <button
+                onClick={() => {
+                  const target = contextMenu.node
+                  setContextMenu(null)
+                  void handleCopyNode(target, 'wrapped', 'wrapped')
+                }}
+                className="w-full px-3 py-1.5 text-left hover:bg-blue-50 dark:hover:bg-blue-500/15 flex items-center space-x-2"
+              >
+                <Braces className="w-3.5 h-3.5 text-teal-500" />
+                <span>复制含键名 JSON（{`{ "key": ... }`}）</span>
+              </button>
+            )}
+
+          {!isContainerNode(contextMenu.node) && (
+            <button
+              onClick={() => {
+                const target = contextMenu.node
+                setContextMenu(null)
+                void handleCopyNode(target, 'value', 'val')
+              }}
+              className="w-full px-3 py-1.5 text-left hover:bg-blue-50 dark:hover:bg-blue-500/15 flex items-center space-x-2"
+            >
+              <Copy className="w-3.5 h-3.5 text-gray-500 dark:text-gray-400" />
+              <span>复制数值 (Value)</span>
+            </button>
+          )}
+
+          {contextMenu.node.path !== '$' && !contextMenu.node.isChunk && (
+            <button
+              onClick={() => {
+                const target = contextMenu.node
+                setContextMenu(null)
+                void handleCopy(String(target.key), target.path, 'key', undefined, `已复制键名 ${String(target.key)}`)
+              }}
+              className="w-full px-3 py-1.5 text-left hover:bg-blue-50 dark:hover:bg-blue-500/15 flex items-center space-x-2"
+            >
+              <Copy className="w-3.5 h-3.5 text-gray-500 dark:text-gray-400" />
+              <span>复制键名 (Key)</span>
+            </button>
+          )}
+
+          <div className="my-1 border-t border-gray-100 dark:border-[#32323a]" />
+
+          <button
+            onClick={() => {
+              const target = contextMenu.node
+              setContextMenu(null)
+              void handleCopy(target.path, target.path, 'path', undefined, `已复制路径 ${target.path}`)
+            }}
+            className="w-full px-3 py-1.5 text-left hover:bg-blue-50 dark:hover:bg-blue-500/15 flex items-center space-x-2"
+          >
+            <Code className="w-3.5 h-3.5 text-gray-500 dark:text-gray-400" />
+            <span>复制 JSONPath 路径</span>
+          </button>
+
+          {onFilterPath && !contextMenu.node.isChunk && (
+            <button
+              onClick={() => {
+                const target = contextMenu.node
+                setContextMenu(null)
+                onFilterPath(target.path)
+              }}
+              className="w-full px-3 py-1.5 text-left hover:bg-blue-50 dark:hover:bg-blue-500/15 flex items-center space-x-2"
+            >
+              <Filter className="w-3.5 h-3.5 text-indigo-500" />
+              <span>以此路径为根过滤</span>
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Bottom Interactive Breadcrumbs Navigation */}
       <div className="h-7 bg-gray-100 dark:bg-[#1c1c1f] border-t border-gray-200 dark:border-[#2a2a2e] px-3 flex items-center justify-between text-[11px] text-gray-600 dark:text-gray-400 font-mono select-none transition-colors">
@@ -345,11 +662,12 @@ export const VirtualJsonTreeComponent: React.FC<VirtualJsonTreeProps> = ({
 
         <button
           onClick={(e) =>
-            handleCopy(
+            void handleCopy(
               hoveredPath || activeBreadcrumbPath,
               'breadcrumb',
               'breadcrumb',
-              e
+              e,
+              `已复制路径 ${hoveredPath || activeBreadcrumbPath}`
             )
           }
           className="flex items-center space-x-1 text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200 flex-shrink-0 ml-2"

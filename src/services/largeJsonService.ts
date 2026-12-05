@@ -5,12 +5,13 @@ import {
   LargeJsonRowsResult,
   readJsonRows,
 } from './largeJsonScanner'
-import { LargeFileSource } from '../types'
+import { LargeFileSource, NodeCopyMode } from '../types'
 
 export type { LargeJsonInspectResult, LargeJsonNode, LargeJsonRowsResult } from './largeJsonScanner'
 
 export const LARGE_FILE_THRESHOLD = 250 * 1024 * 1024
 export const LARGE_TREE_PAGE_SIZE = 200
+export const MAX_LARGE_NODE_COPY_BYTES = 32 * 1024 * 1024
 
 function createBrowserReader(file: File): LargeJsonRangeReader {
   return {
@@ -121,6 +122,62 @@ export async function readLargeJsonPreview(
 
   const data = await createBrowserReader(getBrowserSource(source)).read(start, safeLength)
   return new TextDecoder('utf-8', { fatal: false }).decode(data)
+}
+
+export async function readLargeJsonNodeText(
+  source: LargeFileSource,
+  start: number,
+  end: number,
+  mode: NodeCopyMode = 'formatted',
+  key?: string | number
+): Promise<string> {
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end < start) {
+    throw new Error('节点字节范围无效')
+  }
+
+  const byteLength = end - start
+  if (byteLength > MAX_LARGE_NODE_COPY_BYTES) {
+    const sizeMb = (byteLength / (1024 * 1024)).toFixed(1)
+    throw new Error(`该节点体积过大 (${sizeMb} MB)，超过单次剪贴板复制上限 (32 MB)`)
+  }
+
+  let rawText = ''
+  if (byteLength > 0) {
+    if (isElectronSource(source)) {
+      const result = await window.electronAPI!.readFileChunk(source.filePath, start, byteLength)
+      if (!result.success) throw new Error(result.error || '读取节点数据失败')
+      rawText = result.data || ''
+    } else {
+      const data = await createBrowserReader(getBrowserSource(source)).read(start, byteLength)
+      rawText = new TextDecoder('utf-8', { fatal: false }).decode(data)
+    }
+  }
+
+  // Reformat smaller slices cleanly; keep multi-MB slices raw to avoid redundant full AST clones.
+  if (byteLength <= 4 * 1024 * 1024) {
+    try {
+      const parsed = JSON.parse(rawText)
+      if (mode === 'value' && (parsed === null || typeof parsed !== 'object')) {
+        return String(parsed)
+      }
+      if (mode === 'wrapped' && typeof key === 'string') {
+        return JSON.stringify({ [key]: parsed }, null, 2)
+      }
+      if (mode === 'minified') {
+        return JSON.stringify(parsed)
+      }
+      return JSON.stringify(parsed, null, 2)
+    } catch {
+      // Multi-line JSONL root is not a single JSON value; fall back to raw slice text.
+      return rawText
+    }
+  }
+
+  if (mode === 'wrapped' && typeof key === 'string') {
+    return `{\n  ${JSON.stringify(key)}: ${rawText}\n}`
+  }
+
+  return rawText
 }
 
 export async function saveLargeFile(source: LargeFileSource, defaultName: string): Promise<boolean> {

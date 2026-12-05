@@ -9,10 +9,11 @@ import {
   Search,
   Table as TableIcon,
   Layers,
-  Check
+  Check,
+  Copy
 } from 'lucide-react'
 import { CandidateArray } from '../../types'
-import { exportToCsv, saveFile } from '../../services/fileService'
+import { copyTextToClipboard, exportToCsv, saveFile } from '../../services/fileService'
 
 interface JsonTableViewProps {
   candidateArrays: CandidateArray[]
@@ -36,6 +37,7 @@ export const JsonTableViewComponent: React.FC<JsonTableViewProps> = ({
   const [showColMenu, setShowColMenu] = useState(false)
   const [selectedRowData, setSelectedRowData] = useState<any | null>(null)
   const [copiedNotification, setCopiedNotification] = useState(false)
+  const [copiedCellKey, setCopiedCellKey] = useState<string | null>(null)
 
   // 150ms debounce for table search input
   useEffect(() => {
@@ -138,6 +140,18 @@ export const JsonTableViewComponent: React.FC<JsonTableViewProps> = ({
     const csv = exportToCsv(processedRows)
     await saveFile(csv, 'table_export.csv')
   }
+
+  const handleCopyCellJson = useCallback(async (val: unknown, cellKey: string) => {
+    try {
+      await copyTextToClipboard(JSON.stringify(val, null, 2))
+      setCopiedCellKey(cellKey)
+      setTimeout(() => {
+        setCopiedCellKey((current) => (current === cellKey ? null : current))
+      }, 1500)
+    } catch (err) {
+      console.error('Failed to copy cell JSON:', err)
+    }
+  }, [])
 
   if (candidateArrays.length === 0 && rows.length === 0) {
     return (
@@ -338,13 +352,33 @@ export const JsonTableViewComponent: React.FC<JsonTableViewProps> = ({
                         colorClass = 'text-amber-800 dark:text-amber-300'
                       }
 
+                      const isObjectCell = val !== null && typeof val === 'object'
+                      const cellKey = `${virtualRow.index}:${col}`
                       return (
                         <div
                           key={col}
-                          className={`flex-1 min-w-[150px] px-3 py-1.5 truncate border-r border-gray-200 dark:border-[#242428] ${colorClass}`}
-                          title={typeof val === 'object' ? JSON.stringify(val, null, 2) : String(val)}
+                          className={`group/cell flex-1 min-w-[150px] px-3 py-1.5 flex items-center justify-between gap-1 border-r border-gray-200 dark:border-[#242428] ${colorClass}`}
+                          title={isObjectCell ? JSON.stringify(val, null, 2) : String(val)}
                         >
-                          {displayVal}
+                          <span className="truncate">{displayVal}</span>
+                          {isObjectCell && (
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                void handleCopyCellJson(val, cellKey)
+                              }}
+                              title="复制该子级 JSON"
+                              className={`flex-shrink-0 p-0.5 rounded bg-white/90 dark:bg-[#28282c]/90 border border-gray-300 dark:border-[#3c3c44] text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100 transition-opacity ${
+                                copiedCellKey === cellKey ? 'opacity-100' : 'opacity-0 group-hover/cell:opacity-100'
+                              }`}
+                            >
+                              {copiedCellKey === cellKey ? (
+                                <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                              ) : (
+                                <Copy className="w-3 h-3" />
+                              )}
+                            </button>
+                          )}
                         </div>
                       )
                     })}
@@ -363,9 +397,14 @@ export const JsonTableViewComponent: React.FC<JsonTableViewProps> = ({
               <div className="flex items-center space-x-1">
                 <button
                   onClick={() => {
-                    navigator.clipboard.writeText(JSON.stringify(selectedRowData, null, 2))
-                    setCopiedNotification(true)
-                    setTimeout(() => setCopiedNotification(false), 1500)
+                    void copyTextToClipboard(JSON.stringify(selectedRowData, null, 2))
+                      .then(() => {
+                        setCopiedNotification(true)
+                        setTimeout(() => setCopiedNotification(false), 1500)
+                      })
+                      .catch((err) => {
+                        console.error('Failed to copy row JSON:', err)
+                      })
                   }}
                   className="px-2 py-0.5 text-[11px] bg-white dark:bg-[#323238] hover:bg-gray-200 dark:hover:bg-[#3e3e46] text-gray-700 dark:text-gray-200 border border-gray-300 dark:border-[#44444c] rounded flex items-center space-x-1 shadow-xs"
                 >

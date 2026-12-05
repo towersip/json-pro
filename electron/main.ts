@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, dialog, shell, Menu } from 'electron'
+import { app, BrowserWindow, ipcMain, dialog, shell, Menu, clipboard } from 'electron'
 import path from 'path'
 import fs from 'fs'
 import { promises as fsPromises } from 'fs'
@@ -22,6 +22,8 @@ const url = process.env.VITE_DEV_SERVER_URL
 // State: whether renderer has finished mounting and is ready to receive IPC events
 let isRendererReady = false
 let pendingOpenFiles: string[] = []
+let shouldFocusOnReady = false
+let alwaysOnTopPulseTimer: ReturnType<typeof setTimeout> | null = null
 const bootstrapGlobals = globalThis as typeof globalThis & {
   __JSON_PRO_PENDING_OPEN_FILES?: string[]
   __JSON_PRO_MAIN_LOADED?: boolean
@@ -39,65 +41,180 @@ function isSupportedDataFile(filePath: string): boolean {
   )
 }
 
-function extractFilesFromArgv(argv: string[]): string[] {
+function normalizeSupportedFilePath(filePath: string, baseDir = process.cwd()): string | null {
+  if (!filePath || typeof filePath !== 'string') return null
+  const resolved = path.resolve(baseDir, filePath)
+  if (!isSupportedDataFile(resolved)) return null
+  return resolved
+}
+
+function queuePendingFile(filePath: string) {
+  if (!pendingOpenFiles.includes(filePath)) {
+    pendingOpenFiles.push(filePath)
+  }
+}
+
+function extractFilesFromArgv(argv: string[], workingDirectory = process.cwd()): string[] {
   const files: string[] = []
   for (const arg of argv.slice(1)) {
-    if (!arg.startsWith('-') && !arg.startsWith('--') && isSupportedDataFile(arg) && fs.existsSync(arg)) {
-      files.push(path.resolve(arg))
+    if (!arg || arg.startsWith('-')) continue
+    const resolved = normalizeSupportedFilePath(arg, workingDirectory)
+    if (resolved && fs.existsSync(resolved)) {
+      files.push(resolved)
     }
   }
   return files
 }
 
+function clearAlwaysOnTopPulse() {
+  if (alwaysOnTopPulseTimer !== null) {
+    clearTimeout(alwaysOnTopPulseTimer)
+    alwaysOnTopPulseTimer = null
+  }
+}
+
+function pulseAlwaysOnTop(targetWin: BrowserWindow) {
+  if (targetWin.isDestroyed() || targetWin.isFullScreen()) return
+
+  // If a pulse is already active, extend it instead of misreading isAlwaysOnTop() as user-pinned.
+  if (alwaysOnTopPulseTimer !== null) {
+    clearTimeout(alwaysOnTopPulseTimer)
+  } else if (targetWin.isAlwaysOnTop()) {
+    return
+  } else if (process.platform === 'darwin') {
+    targetWin.setAlwaysOnTop(true, 'floating')
+  } else {
+    targetWin.setAlwaysOnTop(true)
+  }
+
+  alwaysOnTopPulseTimer = setTimeout(() => {
+    alwaysOnTopPulseTimer = null
+    if (!targetWin.isDestroyed()) {
+      targetWin.setAlwaysOnTop(false)
+    }
+  }, 80)
+}
+
+function activateAndRaiseWindow(targetWin: BrowserWindow, pulse = false) {
+  if (targetWin.isDestroyed()) return
+  app.focus({ steal: true })
+  if (pulse) {
+    pulseAlwaysOnTop(targetWin)
+  }
+  targetWin.focus()
+  targetWin.moveTop()
+}
+
+function focusMainWindow(targetWin: BrowserWindow | null = win) {
+  if (!targetWin || targetWin.isDestroyed()) return
+
+  if (process.platform === 'darwin') {
+    app.show()
+  }
+
+  const wasMinimized = targetWin.isMinimized()
+  if (wasMinimized) {
+    targetWin.restore()
+  }
+
+  targetWin.show()
+
+  const shouldPulse = process.platform === 'darwin' || process.platform === 'win32'
+  // Stealing focus and briefly pulsing always-on-top overcomes macOS cooperative
+  // activation and Windows foreground lock when opened from Finder/Explorer.
+  activateAndRaiseWindow(targetWin, shouldPulse && !wasMinimized)
+
+  if (wasMinimized) {
+    targetWin.once('restore', () => {
+      activateAndRaiseWindow(targetWin, shouldPulse)
+    })
+  }
+}
+
+function ensureMainWindow(): BrowserWindow | null {
+  if (!app.isReady()) return null
+  if (!win || win.isDestroyed()) {
+    createWindow()
+  }
+  return win
+}
+
+function openExternalFiles(filePaths: string[], focusEvenIfEmpty = false) {
+  const validFiles: string[] = []
+  for (const filePath of filePaths) {
+    const resolved = normalizeSupportedFilePath(filePath)
+    if (resolved) {
+      validFiles.push(resolved)
+    }
+  }
+
+  if (validFiles.length === 0 && !focusEvenIfEmpty) {
+    return
+  }
+
+  const targetWin = ensureMainWindow()
+
+  if (isRendererReady && targetWin && targetWin.webContents && !targetWin.isDestroyed()) {
+    for (const file of validFiles) {
+      targetWin.webContents.send('app:open-file', file)
+    }
+    focusMainWindow(targetWin)
+    return
+  }
+
+  for (const file of validFiles) {
+    queuePendingFile(file)
+  }
+  shouldFocusOnReady = true
+
+  if (targetWin && !targetWin.isDestroyed()) {
+    focusMainWindow(targetWin)
+  }
+}
+
 // Check initial startup arguments (Windows/Linux)
 const startupFiles = extractFilesFromArgv(process.argv)
 if (startupFiles.length > 0) {
-  pendingOpenFiles.push(...startupFiles)
+  for (const file of startupFiles) {
+    queuePendingFile(file)
+  }
 }
 
 if (bootstrapGlobals.__JSON_PRO_PENDING_OPEN_FILES?.length) {
-  pendingOpenFiles.push(...bootstrapGlobals.__JSON_PRO_PENDING_OPEN_FILES)
+  for (const filePath of bootstrapGlobals.__JSON_PRO_PENDING_OPEN_FILES) {
+    const resolved = normalizeSupportedFilePath(filePath)
+    if (resolved) {
+      queuePendingFile(resolved)
+    }
+  }
   bootstrapGlobals.__JSON_PRO_PENDING_OPEN_FILES.length = 0
+}
+if (pendingOpenFiles.length > 0) {
+  shouldFocusOnReady = true
 }
 bootstrapGlobals.__JSON_PRO_MAIN_LOADED = true
 
-// Single instance lock for Windows/Linux
+// Single instance lock (cross-platform)
 const gotTheLock = app.requestSingleInstanceLock()
 if (!gotTheLock) {
   app.quit()
 } else {
-  app.on('second-instance', (_event, argv) => {
-    if (win) {
-      if (win.isMinimized()) win.restore()
-      win.show()
-      win.focus()
-
-      const newFiles = extractFilesFromArgv(argv)
-      for (const file of newFiles) {
-        if (isRendererReady && win.webContents && !win.isDestroyed()) {
-          win.webContents.send('app:open-file', file)
-        } else {
-          pendingOpenFiles.push(file)
-        }
-      }
-    }
+  app.on('second-instance', (_event, argv, workingDirectory) => {
+    const newFiles = extractFilesFromArgv(argv, workingDirectory)
+    openExternalFiles(newFiles, true)
   })
 }
 
 function sendToActiveWindow(channel: string, ...args: any[]) {
   const windows = BrowserWindow.getAllWindows()
   if (windows.length === 0 && win && !win.isDestroyed()) {
-    if (win.isMinimized()) win.restore()
-    win.show()
-    win.focus()
+    focusMainWindow(win)
     win.webContents.send(channel, ...args)
     return
   }
   for (const targetWin of windows) {
     if (targetWin && targetWin.webContents && !targetWin.isDestroyed()) {
-      if (targetWin.isMinimized()) targetWin.restore()
-      targetWin.show()
-      targetWin.focus()
+      focusMainWindow(targetWin)
       targetWin.webContents.send(channel, ...args)
     }
   }
@@ -264,7 +381,15 @@ function createWindow() {
     },
   })
 
+  isRendererReady = false
+
   createApplicationMenu()
+
+  win.webContents.on('did-start-navigation', (details) => {
+    if (details.isMainFrame && !details.isSameDocument) {
+      isRendererReady = false
+    }
+  })
 
   if (url) {
     win.loadURL(url)
@@ -273,6 +398,7 @@ function createWindow() {
   }
 
   win.on('closed', () => {
+    clearAlwaysOnTopPulse()
     win = null
     isRendererReady = false
   })
@@ -482,6 +608,12 @@ ipcMain.handle('shell:showItemInFolder', async (_, filePath: string) => {
   shell.showItemInFolder(filePath)
 })
 
+ipcMain.handle('clipboard:writeText', (_, text: string) => {
+  if (typeof text !== 'string') return false
+  clipboard.writeText(text)
+  return true
+})
+
 // Window Controls
 ipcMain.handle('window:minimize', () => {
   const targetWin = BrowserWindow.getFocusedWindow() || win
@@ -518,30 +650,37 @@ ipcMain.handle('app:renderer-ready', () => {
   isRendererReady = true
   const filesToOpen = [...pendingOpenFiles]
   pendingOpenFiles = []
+  if (shouldFocusOnReady) {
+    shouldFocusOnReady = false
+    focusMainWindow(win)
+  }
   return filesToOpen
 })
 
-app.whenReady().then(createWindow)
-
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
-    app.quit()
-  }
-})
-
-app.on('activate', () => {
-  if (BrowserWindow.getAllWindows().length === 0) {
+if (gotTheLock) {
+  app.whenReady().then(() => {
     createWindow()
-  }
-})
+    if (shouldFocusOnReady && win) {
+      focusMainWindow(win)
+    }
+  })
 
-// Handle opening files directly from macOS Finder (Open with... or double click)
-app.on('open-file', (event, filePath) => {
-  event.preventDefault()
-  if (!isSupportedDataFile(filePath)) return
-  if (isRendererReady && win && win.webContents && !win.isDestroyed()) {
-    win.webContents.send('app:open-file', filePath)
-  } else {
-    pendingOpenFiles.push(filePath)
-  }
-})
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') {
+      app.quit()
+    }
+  })
+
+  app.on('activate', () => {
+    const targetWin = ensureMainWindow()
+    if (targetWin) {
+      focusMainWindow(targetWin)
+    }
+  })
+
+  // Handle opening files directly from macOS Finder (Open with... or double click)
+  app.on('open-file', (event, filePath) => {
+    event.preventDefault()
+    openExternalFiles([filePath])
+  })
+}

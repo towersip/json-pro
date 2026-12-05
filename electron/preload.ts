@@ -38,6 +38,7 @@ export interface ElectronAPI {
   copyFile: (sourcePath: string, targetPath: string) => Promise<{ success: boolean; error?: string }>
   getFileStats: (filePath: string) => Promise<{ size: number; mtime: number } | null>
   showItemInFolder: (filePath: string) => Promise<void>
+  writeClipboardText: (text: string) => Promise<boolean>
   onFileDrop: (callback: (filePath: string) => void) => () => void
   onMenuAction: (channel: string, callback: (...args: any[]) => void) => () => void
   onOpenAbout: (callback: () => void) => () => void
@@ -65,6 +66,7 @@ const api: ElectronAPI = {
   copyFile: (sourcePath, targetPath) => ipcRenderer.invoke('file:copy', sourcePath, targetPath),
   getFileStats: (filePath) => ipcRenderer.invoke('file:stats', filePath),
   showItemInFolder: (filePath) => ipcRenderer.invoke('shell:showItemInFolder', filePath),
+  writeClipboardText: (text) => ipcRenderer.invoke('clipboard:writeText', text),
   onFileDrop: (callback) => {
     const handler = (_event: any, filePath: string) => callback(filePath)
     ipcRenderer.on('app:open-file', handler)

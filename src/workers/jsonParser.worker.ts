@@ -1,5 +1,5 @@
 import { JSONPath } from 'jsonpath-plus'
-import { JsonStats, JsonValueType, VirtualTreeNode } from '../types'
+import { JsonStats, JsonValueType, NodeCopyMode, VirtualTreeNode } from '../types'
 
 const ARRAY_CHUNK_SIZE = 500 // Group large arrays into chunks of 500
 const MAX_SEARCH_MATCHES = 10000
@@ -161,6 +161,108 @@ function getTableDataSlice(data: any, arrayKey: string, limit = 5000): { rows: a
   if (colSet.size === 0) colSet.add('value')
 
   return { rows, columns: Array.from(colSet) }
+}
+
+export function resolveValueByTreePath(rootData: any, targetPath: string): { found: boolean; value: any } {
+  if (!targetPath || targetPath === '$') {
+    return { found: rootData !== undefined, value: rootData }
+  }
+  if (!targetPath.startsWith('$')) {
+    return { found: false, value: undefined }
+  }
+
+  let current = rootData
+  let cursor = 1
+
+  while (cursor < targetPath.length) {
+    if (current === null || typeof current !== 'object') {
+      return { found: false, value: undefined }
+    }
+
+    const ch = targetPath[cursor]
+    if (ch === '.') {
+      const rest = targetPath.slice(cursor + 1)
+      const match = /^([A-Za-z_$][\w$]*)/.exec(rest)
+      if (!match || Array.isArray(current)) {
+        return { found: false, value: undefined }
+      }
+      const prop = match[1]
+      if (!Object.prototype.hasOwnProperty.call(current, prop)) {
+        return { found: false, value: undefined }
+      }
+      current = current[prop]
+      cursor += 1 + prop.length
+      continue
+    }
+
+    if (ch === '[') {
+      const rest = targetPath.slice(cursor)
+      const chunkMatch = /^\[(\d+)\.\.(\d+)\]/.exec(rest)
+      if (chunkMatch) {
+        if (!Array.isArray(current)) {
+          return { found: false, value: undefined }
+        }
+        const start = Number(chunkMatch[1])
+        const end = Number(chunkMatch[2])
+        current = current.slice(start, end + 1)
+        cursor += chunkMatch[0].length
+        continue
+      }
+
+      const indexMatch = /^\[(\d+)\]/.exec(rest)
+      if (indexMatch) {
+        if (!Array.isArray(current)) {
+          return { found: false, value: undefined }
+        }
+        const index = Number(indexMatch[1])
+        if (index < 0 || index >= current.length) {
+          return { found: false, value: undefined }
+        }
+        current = current[index]
+        cursor += indexMatch[0].length
+        continue
+      }
+
+      const keyMatch = /^\[("(?:\\.|[^"])*")\]/.exec(rest)
+      if (keyMatch) {
+        if (Array.isArray(current)) {
+          return { found: false, value: undefined }
+        }
+        const prop = JSON.parse(keyMatch[1])
+        if (!Object.prototype.hasOwnProperty.call(current, prop)) {
+          return { found: false, value: undefined }
+        }
+        current = current[prop]
+        cursor += keyMatch[0].length
+        continue
+      }
+
+      return { found: false, value: undefined }
+    }
+
+    return { found: false, value: undefined }
+  }
+
+  return { found: true, value: current }
+}
+
+export function formatResolvedNodeText(
+  value: any,
+  mode: NodeCopyMode,
+  key?: string | number
+): string {
+  if (mode === 'value' && (value === null || typeof value !== 'object')) {
+    return String(value)
+  }
+  if (mode === 'wrapped' && typeof key === 'string') {
+    return JSON.stringify({ [key]: value }, null, 2)
+  }
+  if (mode === 'minified') {
+    const serialized = JSON.stringify(value)
+    return serialized === undefined ? 'null' : serialized
+  }
+  const serialized = JSON.stringify(value, null, 2)
+  return serialized === undefined ? 'null' : serialized
 }
 
 function exportDataToCsv(data: any): string {
@@ -735,6 +837,43 @@ self.onmessage = async (e: MessageEvent) => {
         tabId,
         requestId,
         payload: tableData,
+      })
+    }
+  } else if (type === 'GET_NODE_JSON') {
+    const { tabId, path, mode = 'formatted', key, isFiltered, requestId } = payload as {
+      tabId: string
+      path: string
+      mode?: NodeCopyMode
+      key?: string | number
+      isFiltered?: boolean
+      requestId: number
+    }
+    try {
+      const targetData = isFiltered
+        ? filteredDataStore.has(tabId)
+          ? filteredDataStore.get(tabId)
+          : dataStore.get(tabId)
+        : dataStore.get(tabId)
+      if (targetData === undefined) {
+        throw new Error('当前标签页尚未完成解析')
+      }
+      const resolved = resolveValueByTreePath(targetData, path)
+      if (!resolved.found) {
+        throw new Error('无法定位当前节点数据')
+      }
+      const content = formatResolvedNodeText(resolved.value, mode, key)
+      self.postMessage({
+        type: 'NODE_JSON_RESULT',
+        tabId,
+        requestId,
+        payload: { content },
+      })
+    } catch (err: any) {
+      self.postMessage({
+        type: 'NODE_JSON_ERROR',
+        tabId,
+        requestId,
+        payload: { error: err?.message || '节点 JSON 序列化失败（可能体积过大）' },
       })
     }
   } else if (type === 'EXPORT_CONTENT') {
