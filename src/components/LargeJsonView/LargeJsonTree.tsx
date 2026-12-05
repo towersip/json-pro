@@ -1,23 +1,38 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AlertCircle, Database, FileCode2, Loader2, ShieldCheck } from 'lucide-react'
+import {
+  AlertCircle,
+  Database,
+  FileCode2,
+  Loader2,
+  ShieldCheck,
+  Search,
+  ChevronLeft,
+  ChevronRight,
+  FolderMinus,
+  Copy,
+  Check,
+  X,
+} from 'lucide-react'
 import { CandidateArray, LargeFileSource, NodeCopyMode, ViewMode, VirtualTreeNode } from '../../types'
 import { JsonTableView } from '../TableView/JsonTableView'
 import { VirtualJsonTree } from '../TreeView/VirtualJsonTree'
-import { formatFileSize } from '../../services/fileService'
+import { copyTextToClipboard, formatFileSize } from '../../services/fileService'
 import {
   inspectLargeJsonNode,
   LARGE_TREE_PAGE_SIZE,
   readLargeJsonNodeText,
   readLargeJsonPreview,
   readLargeJsonRows,
+  searchLargeJsonFile,
 } from '../../services/largeJsonService'
-import type { LargeJsonNode } from '../../services/largeJsonService'
+import type { LargeJsonNode, LargeJsonSearchMatch } from '../../services/largeJsonService'
 
 interface LargeJsonTreeProps {
   source: LargeFileSource
   title: string
   fileSize: number
   viewMode: ViewMode
+  onSwitchViewMode?: (mode: ViewMode) => void
 }
 
 interface PageState {
@@ -26,6 +41,8 @@ interface PageState {
   totalKnown: boolean
   hasMore: boolean
 }
+
+const PREVIEW_CHUNK_BYTES = 64 * 1024
 
 function typeLabel(type: LargeJsonNode['type']): string {
   switch (type) {
@@ -62,7 +79,13 @@ function toVirtualNode(node: LargeJsonNode, depth: number, parentId: string | nu
   }
 }
 
-function createPageNode(parent: LargeJsonNode, offset: number, count: number, totalKnown: boolean, total: number): VirtualTreeNode {
+function createPageNode(
+  parent: LargeJsonNode,
+  offset: number,
+  count: number,
+  totalKnown: boolean,
+  total: number
+): VirtualTreeNode {
   const end = totalKnown ? Math.min(total, offset + count) : offset + count
   const pagePath = `${parent.path}::__page__${offset}`
   return {
@@ -84,12 +107,19 @@ function createPageNode(parent: LargeJsonNode, offset: number, count: number, to
   }
 }
 
-const LargeJsonTreeComponent: React.FC<LargeJsonTreeProps> = ({ source, title, fileSize, viewMode }) => {
+const LargeJsonTreeComponent: React.FC<LargeJsonTreeProps> = ({
+  source,
+  title,
+  fileSize,
+  viewMode,
+  onSwitchViewMode,
+}) => {
   const [root, setRoot] = useState<LargeJsonNode | null>(null)
   const [revision, setRevision] = useState(0)
   const [expandedPaths, setExpandedPaths] = useState<Set<string>>(() => new Set(['$']))
-  const [loadingKeys, setLoadingKeys] = useState<Set<string>>(() => new Set())
   const [error, setError] = useState<string | null>(null)
+
+  // Table state
   const [tableRows, setTableRows] = useState<any[]>([])
   const [tableColumns, setTableColumns] = useState<string[]>([])
   const [tableKey, setTableKey] = useState('root')
@@ -97,27 +127,30 @@ const LargeJsonTreeComponent: React.FC<LargeJsonTreeProps> = ({ source, title, f
   const [tableTotal, setTableTotal] = useState(0)
   const [tableTotalKnown, setTableTotalKnown] = useState(false)
   const [tableLoading, setTableLoading] = useState(false)
+
+  // Raw preview offset navigation state
+  const [previewOffset, setPreviewOffset] = useState(0)
   const [rawPreview, setRawPreview] = useState('')
+  const [previewLoading, setPreviewLoading] = useState(false)
+
+  // Streaming disk search state
+  const [diskSearchQuery, setDiskSearchQuery] = useState('')
+  const [diskSearchCase, setDiskSearchCase] = useState(false)
+  const [diskSearchRegex, setDiskSearchRegex] = useState(false)
+  const [diskSearching, setDiskSearching] = useState(false)
+  const [diskMatches, setDiskMatches] = useState<LargeJsonSearchMatch[]>([])
+  const [diskSearchTruncated, setDiskSearchTruncated] = useState(false)
+  const [diskSearchPanelOpen, setDiskSearchPanelOpen] = useState(false)
+  const [diskSearchError, setDiskSearchError] = useState<string | null>(null)
 
   const pageCacheRef = useRef(new Map<string, PageState>())
   const nodeRegistryRef = useRef(new Map<string, LargeJsonNode>())
   const pagePlaceholderRef = useRef(new Map<string, { parentPath: string; offset: number }>())
-  const requestTokenRef = useRef(0)
+  const nodeRequestTokenRef = useRef(new Map<string, number>())
   const loadingKeysRef = useRef(new Set<string>())
   const tableRequestTokenRef = useRef(0)
 
   const forceRender = useCallback(() => setRevision((value) => value + 1), [])
-
-  const setLoading = useCallback((key: string, value: boolean) => {
-    if (value) loadingKeysRef.current.add(key)
-    else loadingKeysRef.current.delete(key)
-    setLoadingKeys((previous) => {
-      const next = new Set(previous)
-      if (value) next.add(key)
-      else next.delete(key)
-      return next
-    })
-  }, [])
 
   const loadPage = useCallback(
     async (parent: LargeJsonNode, offset: number) => {
@@ -126,8 +159,11 @@ const LargeJsonTreeComponent: React.FC<LargeJsonTreeProps> = ({ source, title, f
 
       const loadingKey = `${parent.path}:${offset}`
       if (loadingKeysRef.current.has(loadingKey)) return
-      setLoading(loadingKey, true)
-      const requestToken = ++requestTokenRef.current
+      loadingKeysRef.current.add(loadingKey)
+
+      const nextToken = (nodeRequestTokenRef.current.get(loadingKey) || 0) + 1
+      nodeRequestTokenRef.current.set(loadingKey, nextToken)
+
       try {
         const result = await inspectLargeJsonNode(
           source,
@@ -139,7 +175,7 @@ const LargeJsonTreeComponent: React.FC<LargeJsonTreeProps> = ({ source, title, f
           parent.path,
           parent.key
         )
-        if (requestToken < requestTokenRef.current && parent.path === '$') return
+        if (nodeRequestTokenRef.current.get(loadingKey) !== nextToken) return
 
         const nextCache = cache || {
           pages: new Map<number, LargeJsonNode[]>(),
@@ -162,10 +198,10 @@ const LargeJsonTreeComponent: React.FC<LargeJsonTreeProps> = ({ source, title, f
       } catch (err: any) {
         setError(err?.message || '无法按需读取 JSON 节点')
       } finally {
-        setLoading(loadingKey, false)
+        loadingKeysRef.current.delete(loadingKey)
       }
     },
-    [forceRender, setLoading, source]
+    [forceRender, source]
   )
 
   useEffect(() => {
@@ -173,8 +209,8 @@ const LargeJsonTreeComponent: React.FC<LargeJsonTreeProps> = ({ source, title, f
     nodeRegistryRef.current.clear()
     pagePlaceholderRef.current.clear()
     loadingKeysRef.current.clear()
+    nodeRequestTokenRef.current.clear()
     tableRequestTokenRef.current += 1
-    setLoadingKeys(new Set())
     setRoot(null)
     setError(null)
     setTableRows([])
@@ -183,8 +219,13 @@ const LargeJsonTreeComponent: React.FC<LargeJsonTreeProps> = ({ source, title, f
     setTableTotal(0)
     setTableTotalKnown(false)
     setTableLoading(false)
+    setPreviewOffset(0)
     setRawPreview('')
+    setDiskMatches([])
+    setDiskSearchPanelOpen(false)
+    setDiskSearchError(null)
     setExpandedPaths(new Set(['$']))
+
     const seed: LargeJsonNode = {
       key: 'root',
       path: '$',
@@ -282,7 +323,8 @@ const LargeJsonTreeComponent: React.FC<LargeJsonTreeProps> = ({ source, title, f
       return [
         {
           key: 'root',
-          label: `根列表 (${root.childCount !== undefined ? root.childCount.toLocaleString() : '持续加载'})`,
+          path: '$',
+          label: `根列表 (${root.childCount !== undefined ? root.childCount.toLocaleString() : '按需加载'})`,
           count: root.childCount || 0,
         },
       ]
@@ -291,7 +333,8 @@ const LargeJsonTreeComponent: React.FC<LargeJsonTreeProps> = ({ source, title, f
       .filter((node) => node.type === 'array')
       .map((node) => ({
         key: node.path,
-        label: `${String(node.key)} (${node.childCount !== undefined ? node.childCount.toLocaleString() : '持续加载'})`,
+        path: node.path,
+        label: `${String(node.key)} (${node.childCount !== undefined ? node.childCount.toLocaleString() : '按需加载'})`,
         count: node.childCount || 0,
       }))
   }, [root, rootChildren])
@@ -345,15 +388,24 @@ const LargeJsonTreeComponent: React.FC<LargeJsonTreeProps> = ({ source, title, f
   useEffect(() => {
     if (viewMode !== 'editor' || !source) return
     let cancelled = false
-    void readLargeJsonPreview(source).then((preview) => {
-      if (!cancelled) setRawPreview(preview)
-    }).catch((err: any) => {
-      if (!cancelled) setRawPreview(`无法读取预览：${err?.message || '未知错误'}`)
-    })
+    setPreviewLoading(true)
+    void readLargeJsonPreview(source, previewOffset, PREVIEW_CHUNK_BYTES)
+      .then((preview) => {
+        if (!cancelled) {
+          setRawPreview(preview)
+          setPreviewLoading(false)
+        }
+      })
+      .catch((err: any) => {
+        if (!cancelled) {
+          setRawPreview(`无法读取预览：${err?.message || '未知错误'}`)
+          setPreviewLoading(false)
+        }
+      })
     return () => {
       cancelled = true
     }
-  }, [source, viewMode])
+  }, [source, viewMode, previewOffset])
 
   const handleCopyNodeJson = useCallback(
     async (node: VirtualTreeNode, mode: NodeCopyMode): Promise<string> => {
@@ -366,6 +418,42 @@ const LargeJsonTreeComponent: React.FC<LargeJsonTreeProps> = ({ source, title, f
       return readLargeJsonNodeText(source, node.range[0], node.range[1], mode, node.key)
     },
     [source]
+  )
+
+  const handleRunDiskSearch = useCallback(async () => {
+    const q = diskSearchQuery.trim()
+    if (!q) {
+      setDiskMatches([])
+      setDiskSearchPanelOpen(false)
+      setDiskSearchError(null)
+      return
+    }
+    setDiskSearching(true)
+    setDiskSearchError(null)
+    setDiskSearchPanelOpen(true)
+    try {
+      const res = await searchLargeJsonFile(source, q, {
+        caseSensitive: diskSearchCase,
+        isRegex: diskSearchRegex,
+        maxMatches: 200,
+      })
+      setDiskMatches(res.matches)
+      setDiskSearchTruncated(res.truncated)
+    } catch (err: any) {
+      setDiskSearchError(err?.message || '磁盘搜索失败')
+      setDiskMatches([])
+    } finally {
+      setDiskSearching(false)
+    }
+  }, [diskSearchQuery, diskSearchCase, diskSearchRegex, source])
+
+  const handleJumpToMatchOffset = useCallback(
+    (byteOffset: number) => {
+      const aligned = Math.max(0, byteOffset - 1024)
+      setPreviewOffset(aligned)
+      onSwitchViewMode?.('editor')
+    },
+    [onSwitchViewMode]
   )
 
   if (!root) {
@@ -381,10 +469,13 @@ const LargeJsonTreeComponent: React.FC<LargeJsonTreeProps> = ({ source, title, f
   if (viewMode === 'table') {
     return (
       <div className="h-full flex flex-col relative">
-        <LargeFileBanner fileSize={fileSize} message="表格分页读取，单次最多载入 200 行。" />
+        <LargeFileBanner fileSize={fileSize} message="表格分页按需读取，单次最多载入 200 行。" />
         <div className="flex items-center justify-end gap-2 px-3 py-1.5 bg-gray-50 dark:bg-[#202024] border-b border-gray-200 dark:border-[#2d2d32] text-[11px] text-gray-500 dark:text-gray-400">
           <span>
-            第 {Math.floor(tableOffset / LARGE_TREE_PAGE_SIZE) + 1} 页 · {tableTotalKnown ? `${tableTotal.toLocaleString()} 行` : `${Math.max(tableTotal, tableOffset + tableRows.length).toLocaleString()}+ 行`}
+            第 {Math.floor(tableOffset / LARGE_TREE_PAGE_SIZE) + 1} 页 ·{' '}
+            {tableTotalKnown
+              ? `${tableTotal.toLocaleString()} 行`
+              : `${Math.max(tableTotal, tableOffset + tableRows.length).toLocaleString()}+ 行`}
           </span>
           <button
             disabled={tableOffset === 0 || tableLoading}
@@ -394,7 +485,10 @@ const LargeJsonTreeComponent: React.FC<LargeJsonTreeProps> = ({ source, title, f
             上一页
           </button>
           <button
-            disabled={tableLoading || (tableTotalKnown ? tableOffset + LARGE_TREE_PAGE_SIZE >= tableTotal : tableRows.length < LARGE_TREE_PAGE_SIZE)}
+            disabled={
+              tableLoading ||
+              (tableTotalKnown ? tableOffset + LARGE_TREE_PAGE_SIZE >= tableTotal : tableRows.length < LARGE_TREE_PAGE_SIZE)
+            }
             onClick={() => setTableOffset((offset) => offset + LARGE_TREE_PAGE_SIZE)}
             className="px-2 py-0.5 rounded border border-gray-300 dark:border-[#3a3a40] disabled:opacity-40"
           >
@@ -408,12 +502,16 @@ const LargeJsonTreeComponent: React.FC<LargeJsonTreeProps> = ({ source, title, f
         )}
         <div className="flex-1 min-h-0">
           <JsonTableView
+            tabTitle={title}
             candidateArrays={candidateArrays}
+            selectedArrayKey={tableKey}
             rows={tableRows}
             columns={tableColumns}
             onSelectArrayKey={(key) => {
-              setTableKey(key)
-              setTableOffset(0)
+              if (key !== tableKey) {
+                setTableKey(key)
+                setTableOffset(0)
+              }
             }}
           />
         </div>
@@ -433,17 +531,143 @@ const LargeJsonTreeComponent: React.FC<LargeJsonTreeProps> = ({ source, title, f
   }
 
   if (viewMode === 'editor') {
-    return <LargeFileRawPreview title={title} fileSize={fileSize} preview={rawPreview} />
+    return (
+      <LargeFileRawPreview
+        title={title}
+        fileSize={fileSize}
+        preview={rawPreview}
+        offset={previewOffset}
+        loading={previewLoading}
+        highlightQuery={diskSearchQuery}
+        onChangeOffset={setPreviewOffset}
+      />
+    )
   }
 
   return (
     <div className="h-full flex flex-col relative">
-      <LargeFileBanner fileSize={fileSize} message="节点按需读取；展开或点击“更多”时才访问对应字节范围。" />
+      <LargeFileBanner fileSize={fileSize} message="节点按需读取；支持流式磁盘全文检索与字节偏移预览。" />
+
+      {/* Large-File Streaming Disk Search + Collapse Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 bg-gray-50 dark:bg-[#202024] border-b border-gray-200 dark:border-[#2d2d32] text-xs">
+        <div className="flex items-center space-x-1.5 flex-1 min-w-[260px]">
+          <div className="relative flex-1 max-w-md flex items-center">
+            <Search className="absolute left-2.5 w-3.5 h-3.5 text-gray-400 pointer-events-none" />
+            <input
+              type="text"
+              value={diskSearchQuery}
+              onChange={(e) => setDiskSearchQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void handleRunDiskSearch()
+              }}
+              placeholder="大文件流式磁盘搜索 (4MB 分块扫描，回车开始)..."
+              className="w-full h-7 pl-8 pr-7 text-xs bg-white dark:bg-[#18181b] text-gray-900 dark:text-gray-200 rounded-md border border-gray-300 dark:border-[#383840] focus:outline-none focus:border-accent"
+            />
+            {diskSearchQuery && (
+              <button
+                onClick={() => {
+                  setDiskSearchQuery('')
+                  setDiskMatches([])
+                  setDiskSearchPanelOpen(false)
+                }}
+                className="absolute right-1.5 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+
+          <button
+            onClick={() => setDiskSearchCase((v) => !v)}
+            style={{
+              backgroundColor: diskSearchCase ? 'var(--accent-primary)' : undefined,
+              color: diskSearchCase ? '#ffffff' : undefined,
+            }}
+            className="px-1.5 py-1 rounded text-[11px] font-mono border border-gray-300 dark:border-[#383840] bg-white dark:bg-[#18181b] text-gray-600 dark:text-gray-300"
+            title="区分大小写"
+          >
+            Aa
+          </button>
+          <button
+            onClick={() => setDiskSearchRegex((v) => !v)}
+            style={{
+              backgroundColor: diskSearchRegex ? 'var(--accent-primary)' : undefined,
+              color: diskSearchRegex ? '#ffffff' : undefined,
+            }}
+            className="px-1.5 py-1 rounded text-[11px] font-mono border border-gray-300 dark:border-[#383840] bg-white dark:bg-[#18181b] text-gray-600 dark:text-gray-300"
+            title="正则表达式"
+          >
+            .*
+          </button>
+          <button
+            onClick={() => void handleRunDiskSearch()}
+            disabled={diskSearching || !diskSearchQuery.trim()}
+            style={{ backgroundColor: 'var(--accent-primary)' }}
+            className="px-2.5 py-1 rounded text-white text-[11px] font-medium disabled:opacity-40 flex items-center space-x-1"
+          >
+            {diskSearching ? <Loader2 className="w-3 h-3 animate-spin" /> : <Search className="w-3 h-3" />}
+            <span>{diskSearching ? '扫描中...' : '磁盘搜索'}</span>
+          </button>
+        </div>
+
+        <button
+          onClick={() => setExpandedPaths(new Set(['$']))}
+          className="flex items-center space-x-1 px-2 py-1 rounded bg-white dark:bg-[#28282c] hover:bg-gray-100 dark:hover:bg-[#323238] text-gray-700 dark:text-gray-300 text-[11px] border border-gray-300 dark:border-[#383840]"
+          title="折叠到根节点"
+        >
+          <FolderMinus className="w-3 h-3 text-amber-500" />
+          <span>全折叠</span>
+        </button>
+      </div>
+
+      {/* Streaming Disk Search Results Drawer */}
+      {diskSearchPanelOpen && (
+        <div className="max-h-52 border-b border-gray-200 dark:border-[#303038] bg-gray-50 dark:bg-[#1b1b1f] flex flex-col">
+          <div className="flex items-center justify-between px-3 py-1.5 border-b border-gray-200 dark:border-[#2a2a32] text-[11px]">
+            <span className="font-semibold text-gray-700 dark:text-gray-200">
+              {diskSearching
+                ? '正在流式扫描磁盘文件...'
+                : diskSearchError
+                ? `搜索出错: ${diskSearchError}`
+                : `磁盘搜索命中 ${diskMatches.length} 处${diskSearchTruncated ? '（已达单次 200 条上限）' : ''}`}
+            </span>
+            <button
+              onClick={() => setDiskSearchPanelOpen(false)}
+              className="text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"
+            >
+              关闭
+            </button>
+          </div>
+          {!diskSearching && !diskSearchError && (
+            <div className="overflow-auto custom-scrollbar divide-y divide-gray-200/70 dark:divide-[#27272e] text-xs font-mono">
+              {diskMatches.length === 0 ? (
+                <div className="p-3 text-gray-400 text-center">未找到匹配内容</div>
+              ) : (
+                diskMatches.map((m, idx) => (
+                  <button
+                    key={`${m.offset}-${idx}`}
+                    onClick={() => handleJumpToMatchOffset(m.offset)}
+                    className="w-full text-left px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-blue-500/10 flex items-center justify-between gap-3"
+                  >
+                    <span className="truncate text-gray-700 dark:text-gray-300">{m.snippet}</span>
+                    <span className="flex-shrink-0 text-[10px] text-gray-400">
+                      行 {m.lineNumber.toLocaleString()} · 偏移 {formatFileSize(m.offset)} →
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {error && (
         <div className="px-3 py-1.5 bg-rose-50 dark:bg-rose-950/30 border-b border-rose-200 dark:border-rose-800/50 text-xs text-rose-600 dark:text-rose-300 flex items-center gap-1.5">
           <AlertCircle className="w-3.5 h-3.5" />
           <span className="truncate">{error}</span>
-          <button onClick={() => setError(null)} className="ml-auto text-[11px] underline">关闭</button>
+          <button onClick={() => setError(null)} className="ml-auto text-[11px] underline">
+            关闭
+          </button>
         </div>
       )}
       <div className="flex-1 min-h-0">
@@ -461,7 +685,9 @@ const LargeFileBanner: React.FC<{ fileSize: number; message: string }> = ({ file
   <div className="flex items-center gap-2 px-3 py-1.5 bg-indigo-50 dark:bg-indigo-950/25 border-b border-indigo-200 dark:border-indigo-800/40 text-[11px] text-indigo-700 dark:text-indigo-300 select-none">
     <ShieldCheck className="w-3.5 h-3.5 flex-shrink-0" />
     <span className="font-semibold">大文件按需模式</span>
-    <span className="text-indigo-500/80 dark:text-indigo-300/70">{formatFileSize(fileSize)} · {message}</span>
+    <span className="text-indigo-500/80 dark:text-indigo-300/70">
+      {formatFileSize(fileSize)} · {message}
+    </span>
   </div>
 )
 
@@ -481,11 +707,11 @@ const LargeFileStats: React.FC<{ title: string; fileSize: number; root: LargeJso
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <InfoCard label="文件大小" value={formatFileSize(fileSize)} />
         <InfoCard label="根类型" value={typeLabel(root.type)} />
-        <InfoCard label="根层级" value={root.childCount !== undefined ? root.childCount.toLocaleString() : '持续扫描'} />
+        <InfoCard label="根层级" value={root.childCount !== undefined ? root.childCount.toLocaleString() : '按需扫描'} />
         <InfoCard label="已缓存节点页" value={String(loadedPages)} />
       </div>
       <div className="rounded-xl border border-indigo-200 dark:border-indigo-800/40 bg-indigo-50/70 dark:bg-indigo-950/20 px-4 py-3 text-xs text-indigo-700 dark:text-indigo-300 leading-relaxed">
-        当前统计优先展示可立即获得的根层级信息。深入节点或表格翻页时，应用会继续从文件中读取对应范围；不会因为查看 1GB+ 文件而把全文复制到渲染进程。
+        当前统计优先展示可立即获得的根层级信息。深入节点、流式磁盘搜索或表格翻页时，应用会按需从磁盘读取对应字节窗口，始终保持极低内存占用。
       </div>
     </div>
   </div>
@@ -498,17 +724,116 @@ const InfoCard: React.FC<{ label: string; value: string }> = ({ label, value }) 
   </div>
 )
 
-const LargeFileRawPreview: React.FC<{ title: string; fileSize: number; preview: string }> = ({ title, fileSize, preview }) => (
-  <div className="h-full flex flex-col bg-gray-50 dark:bg-[#1e1e1e]">
-    <div className="flex items-center gap-2 px-4 py-3 border-b border-gray-200 dark:border-[#333338] text-xs text-gray-600 dark:text-gray-300">
-      <FileCode2 className="w-4 h-4 text-amber-500" />
-      <span className="font-semibold">源码预览</span>
-      <span className="text-gray-400">仅显示开头 64 KB · {formatFileSize(fileSize)}</span>
+const LargeFileRawPreview: React.FC<{
+  title: string
+  fileSize: number
+  preview: string
+  offset: number
+  loading: boolean
+  highlightQuery?: string
+  onChangeOffset: (nextOffset: number) => void
+}> = ({ title, fileSize, preview, offset, loading, onChangeOffset }) => {
+  const [copied, setCopied] = useState(false)
+  const [percentInput, setPercentInput] = useState('0')
+
+  const maxOffset = Math.max(0, fileSize - PREVIEW_CHUNK_BYTES)
+  const endOffset = Math.min(fileSize, offset + PREVIEW_CHUNK_BYTES)
+  const pct = fileSize > 0 ? Math.min(100, Math.round((offset / Math.max(1, fileSize)) * 100)) : 0
+
+  useEffect(() => {
+    setPercentInput(String(pct))
+  }, [pct])
+
+  const handleCopyChunk = async () => {
+    if (!preview) return
+    await copyTextToClipboard(preview)
+    setCopied(true)
+    setTimeout(() => setCopied(false), 1500)
+  }
+
+  return (
+    <div className="h-full flex flex-col bg-gray-50 dark:bg-[#1e1e1e]">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-gray-200 dark:border-[#333338] text-xs text-gray-600 dark:text-gray-300 bg-gray-100 dark:bg-[#242428] select-none">
+        <div className="flex items-center gap-2">
+          <FileCode2 className="w-4 h-4 text-amber-500" />
+          <span className="font-semibold">大文件字节窗口预览</span>
+          <span className="text-gray-500 dark:text-gray-400 font-mono text-[11px]">
+            {formatFileSize(offset)} ~ {formatFileSize(endOffset)} / {formatFileSize(fileSize)} ({pct}%)
+          </span>
+        </div>
+
+        <div className="flex items-center space-x-1.5 text-[11px]">
+          <button
+            disabled={offset === 0 || loading}
+            onClick={() => onChangeOffset(0)}
+            className="px-2 py-0.5 rounded border border-gray-300 dark:border-[#3e3e48] bg-white dark:bg-[#2c2c32] disabled:opacity-40"
+          >
+            开头
+          </button>
+          <button
+            disabled={offset === 0 || loading}
+            onClick={() => onChangeOffset(Math.max(0, offset - PREVIEW_CHUNK_BYTES))}
+            className="p-1 rounded border border-gray-300 dark:border-[#3e3e48] bg-white dark:bg-[#2c2c32] disabled:opacity-40"
+            title="上一块 (64 KB)"
+          >
+            <ChevronLeft className="w-3.5 h-3.5" />
+          </button>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              const p = Math.max(0, Math.min(100, Number(percentInput) || 0))
+              onChangeOffset(Math.min(maxOffset, Math.floor((fileSize * p) / 100)))
+            }}
+            className="flex items-center space-x-1"
+          >
+            <input
+              type="number"
+              min={0}
+              max={100}
+              value={percentInput}
+              onChange={(e) => setPercentInput(e.target.value)}
+              className="w-12 px-1.5 py-0.5 text-center font-mono rounded border border-gray-300 dark:border-[#3e3e48] bg-white dark:bg-[#18181b]"
+            />
+            <span>%</span>
+          </form>
+          <button
+            disabled={endOffset >= fileSize || loading}
+            onClick={() => onChangeOffset(Math.min(maxOffset, offset + PREVIEW_CHUNK_BYTES))}
+            className="p-1 rounded border border-gray-300 dark:border-[#3e3e48] bg-white dark:bg-[#2c2c32] disabled:opacity-40"
+            title="下一块 (64 KB)"
+          >
+            <ChevronRight className="w-3.5 h-3.5" />
+          </button>
+          <button
+            disabled={endOffset >= fileSize || loading}
+            onClick={() => onChangeOffset(maxOffset)}
+            className="px-2 py-0.5 rounded border border-gray-300 dark:border-[#3e3e48] bg-white dark:bg-[#2c2c32] disabled:opacity-40"
+          >
+            末尾
+          </button>
+          <button
+            onClick={() => void handleCopyChunk()}
+            disabled={!preview}
+            className="flex items-center space-x-1 px-2 py-0.5 rounded border border-gray-300 dark:border-[#3e3e48] bg-white dark:bg-[#2c2c32]"
+          >
+            {copied ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
+            <span>{copied ? '已复制' : '复制当前块'}</span>
+          </button>
+        </div>
+      </div>
+
+      <div className="flex-1 overflow-auto relative custom-scrollbar">
+        {loading && (
+          <div className="absolute inset-0 bg-white/50 dark:bg-black/40 flex items-center justify-center z-10">
+            <Loader2 className="w-5 h-5 animate-spin" style={{ color: 'var(--accent-primary)' }} />
+          </div>
+        )}
+        <pre className="p-4 text-xs font-mono whitespace-pre-wrap break-all text-gray-700 dark:text-gray-300 select-text leading-relaxed">
+          {preview || `正在读取 ${title}…`}
+        </pre>
+      </div>
     </div>
-    <pre className="flex-1 overflow-auto p-4 text-xs font-mono whitespace-pre-wrap break-all text-gray-700 dark:text-gray-300 select-text">
-      {preview || `正在读取 ${title}…`}
-    </pre>
-  </div>
-)
+  )
+}
 
 export const LargeJsonTree = React.memo(LargeJsonTreeComponent)

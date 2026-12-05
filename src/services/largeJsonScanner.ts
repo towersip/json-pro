@@ -54,6 +54,19 @@ export interface LargeJsonRowsResult {
   totalRowsKnown: boolean
 }
 
+export interface LargeJsonSearchMatch {
+  offset: number
+  length: number
+  lineNumber: number
+  snippet: string
+}
+
+export interface LargeJsonSearchResult {
+  matches: LargeJsonSearchMatch[]
+  scannedBytes: number
+  truncated: boolean
+}
+
 const SCAN_CHUNK_SIZE = 4 * 1024 * 1024
 const MAX_PREVIEW_BYTES = 1024
 const MAX_DECODED_STRING_BYTES = 2 * 1024 * 1024
@@ -381,12 +394,47 @@ async function inspectJsonLinesRoot(
     const contentStart = await scanner.skipWhitespace(cursor, contentEnd)
     if (contentStart < contentEnd) {
       if (!scanner.has(contentStart)) await scanner.ensure(contentStart)
-      const valueEnd = await scanner.scanValueEnd(contentStart, contentEnd)
-      if (await scanner.skipWhitespace(valueEnd, contentEnd) !== contentEnd) {
-        throw new Error('JSONL 行包含多余内容')
+      let isValidLine = true
+      try {
+        const valueEnd = await scanner.scanValueEnd(contentStart, contentEnd)
+        if ((await scanner.skipWhitespace(valueEnd, contentEnd)) !== contentEnd) {
+          isValidLine = false
+        }
+      } catch {
+        isValidLine = false
       }
       if (index >= offset && index < offset + limit) {
-        children.push(await scanner.makeNode(index, `$[${index}]`, contentStart, contentEnd))
+        if (isValidLine) {
+          try {
+            children.push(await scanner.makeNode(index, `$[${index}]`, contentStart, contentEnd))
+          } catch {
+            const rawSnippet = await scanner.text(contentStart, Math.min(contentEnd, contentStart + 240))
+            children.push({
+              key: index,
+              path: `$[${index}]`,
+              type: 'string',
+              start: contentStart,
+              end: contentEnd,
+              size: Math.max(0, contentEnd - contentStart),
+              value: rawSnippet,
+              preview: `"[解析失败行] ${truncateText(rawSnippet, 140)}"`,
+              isExpandable: false,
+            })
+          }
+        } else {
+          const rawSnippet = await scanner.text(contentStart, Math.min(contentEnd, contentStart + 240))
+          children.push({
+            key: index,
+            path: `$[${index}]`,
+            type: 'string',
+            start: contentStart,
+            end: contentEnd,
+            size: Math.max(0, contentEnd - contentStart),
+            value: rawSnippet,
+            preview: `"[解析失败行] ${truncateText(rawSnippet, 140)}"`,
+            isExpandable: false,
+          })
+        }
       }
       index++
       if (index >= offset + limit) {
@@ -536,5 +584,121 @@ export async function readJsonRows(
     columns: Array.from(columnSet),
     totalRows: inspected.totalChildren,
     totalRowsKnown: inspected.totalChildrenKnown,
+  }
+}
+
+/**
+ * Streaming chunked text/regex search over a range-backed large file.
+ * Keeps memory bounded to ~4MB per chunk while supporting 1GB+ files.
+ */
+export async function searchLargeJsonText(
+  source: LargeJsonRangeReader,
+  query: string,
+  options: {
+    caseSensitive?: boolean
+    isRegex?: boolean
+    maxMatches?: number
+    maxScanBytes?: number
+  } = {}
+): Promise<LargeJsonSearchResult> {
+  const trimmed = query.trim()
+  if (!trimmed) {
+    return { matches: [], scannedBytes: 0, truncated: false }
+  }
+
+  const maxMatches = Math.min(500, Math.max(1, options.maxMatches ?? 200))
+  const maxScanBytes = Math.min(source.size, options.maxScanBytes ?? source.size)
+  const flags = options.caseSensitive ? 'g' : 'gi'
+  let regex: RegExp
+  try {
+    const pattern = options.isRegex
+      ? trimmed
+      : trimmed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    regex = new RegExp(pattern, flags)
+  } catch {
+    throw new Error('正则表达式语法无效')
+  }
+
+  const matches: LargeJsonSearchMatch[] = []
+  const chunkSize = SCAN_CHUNK_SIZE
+  const overlap = Math.min(1024, Math.max(128, trimmed.length * 4))
+  const decoder = new TextDecoder('utf-8', { fatal: false })
+  const encoder = new TextEncoder()
+
+  let position = 0
+  let lineCountBeforeChunk = 1
+  let truncated = false
+  const seenOffsets = new Set<number>()
+
+  while (position < maxScanBytes && matches.length < maxMatches) {
+    const readLen = Math.min(chunkSize, maxScanBytes - position)
+    const bytes = await source.read(position, readLen)
+    if (!bytes || bytes.length === 0) break
+
+    const text = decoder.decode(bytes)
+    regex.lastIndex = 0
+    let match: RegExpExecArray | null
+
+    // Track line numbers incrementally within this chunk
+    let lastCheckedCharIdx = 0
+    let currentLine = lineCountBeforeChunk
+
+    while ((match = regex.exec(text)) !== null) {
+      if (match[0].length === 0) {
+        regex.lastIndex++
+        continue
+      }
+
+      const charIndex = match.index
+      for (let i = lastCheckedCharIdx; i < charIndex; i++) {
+        if (text.charCodeAt(i) === 10) currentLine++
+      }
+      lastCheckedCharIdx = charIndex
+
+      // Approximate byte offset accurately for ASCII/UTF-8 prefix
+      const prefixBytes = encoder.encode(text.slice(0, charIndex)).length
+      const byteOffset = position + prefixBytes
+
+      if (!seenOffsets.has(byteOffset)) {
+        seenOffsets.add(byteOffset)
+        const snippetStart = Math.max(0, charIndex - 48)
+        const snippetEnd = Math.min(text.length, charIndex + match[0].length + 72)
+        const snippet = text
+          .slice(snippetStart, snippetEnd)
+          .replace(/\r?\n/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+
+        matches.push({
+          offset: byteOffset,
+          length: encoder.encode(match[0]).length,
+          lineNumber: currentLine,
+          snippet: `${snippetStart > 0 ? '…' : ''}${snippet}${snippetEnd < text.length ? '…' : ''}`,
+        })
+
+        if (matches.length >= maxMatches) {
+          truncated = true
+          break
+        }
+      }
+    }
+
+    if (position + bytes.length >= maxScanBytes) {
+      position = maxScanBytes
+      break
+    }
+
+    const advance = Math.max(1, bytes.length - overlap)
+    // Count newlines in the non-overlapping part we're advancing past
+    for (let i = 0; i < advance; i++) {
+      if (bytes[i] === 0x0a) lineCountBeforeChunk++
+    }
+    position += advance
+  }
+
+  return {
+    matches,
+    scannedBytes: position,
+    truncated: truncated || position < source.size,
   }
 }

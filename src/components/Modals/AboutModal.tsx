@@ -1,16 +1,5 @@
 import React, { useState, useEffect } from 'react'
-import {
-  X,
-  Sparkles,
-  Cpu,
-  Layers,
-  Zap,
-  CheckCircle2,
-  ExternalLink,
-  ShieldCheck,
-  Globe,
-  Monitor
-} from 'lucide-react'
+import { X, Zap, CheckCircle2, Monitor } from 'lucide-react'
 import { SystemInfo } from '../../../electron/preload'
 import { AppLogo } from '../Common/AppLogo'
 
@@ -28,6 +17,15 @@ export const AboutModal: React.FC<AboutModalProps> = ({ isOpen, onClose }) => {
     }
   }, [isOpen])
 
+  useEffect(() => {
+    if (!isOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [isOpen, onClose])
+
   if (!isOpen) return null
 
   const isMac = sysInfo?.platform === 'darwin' || (!sysInfo && /Mac|Macintosh/i.test(navigator.userAgent))
@@ -41,11 +39,14 @@ export const AboutModal: React.FC<AboutModalProps> = ({ isOpen, onClose }) => {
     ? 'Linux (Desktop)'
     : 'Web Browser'
 
-  const archName = sysInfo?.arch === 'arm64' ? 'ARM64 (Apple Silicon)' : sysInfo?.arch === 'x64' ? 'x64 (Intel/AMD)' : 'Universal 64-bit'
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-md p-4 select-none animate-in fade-in duration-150">
-      <div className="w-full max-w-md bg-white dark:bg-[#1f1f23] border border-gray-200 dark:border-[#383842] rounded-3xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150 flex flex-col font-sans">
+    <div
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose()
+      }}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-md p-4 select-none"
+    >
+      <div className="w-full max-w-md bg-white dark:bg-[#1f1f23] border border-gray-200 dark:border-[#383842] rounded-3xl shadow-2xl overflow-hidden flex flex-col font-sans">
         {/* Top Gradient & Close */}
         <div className="relative pt-7 pb-4 px-6 flex flex-col items-center justify-center border-b border-gray-100 dark:border-[#2a2a30] bg-gradient-to-b from-blue-500/10 via-indigo-500/5 to-transparent">
           <button
@@ -88,7 +89,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({ isOpen, onClose }) => {
               <Zap className="w-4 h-4 text-amber-500 flex-shrink-0" />
               <div>
                 <div className="text-[10px] text-gray-400 dark:text-gray-500 font-medium">解析引擎</div>
-                <div className="text-xs font-semibold text-gray-800 dark:text-gray-200">Web Worker 多线程</div>
+                <div className="text-xs font-semibold text-gray-800 dark:text-gray-200">Web Worker + 磁盘流扫</div>
               </div>
             </div>
           </div>
@@ -97,15 +98,21 @@ export const AboutModal: React.FC<AboutModalProps> = ({ isOpen, onClose }) => {
           <div className="space-y-2 py-1">
             <div className="flex items-start space-x-2 text-gray-600 dark:text-gray-300">
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 mt-0.5 flex-shrink-0" />
-              <span><strong>1GB+ 大文件秒级载入</strong>：TanStack Virtualizer 虚拟化 60fps 滚动</span>
+              <span>
+                <strong>1GB+ 大文件按需与流式搜索</strong>：磁盘字节窗口扫描 + 60fps 虚拟滚动
+              </span>
             </div>
             <div className="flex items-start space-x-2 text-gray-600 dark:text-gray-300">
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 mt-0.5 flex-shrink-0" />
-              <span><strong>多维视图分析</strong>：虚拟树形 (Tree)、二维表格 (Table)、源码 (Raw)、统计 (Stats)</span>
+              <span>
+                <strong>多维深度视图</strong>：虚拟树 + 节点检查器、分页扁平表格、离线 Monaco 编辑器、Schema 代码推导
+              </span>
             </div>
             <div className="flex items-start space-x-2 text-gray-600 dark:text-gray-300">
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 mt-0.5 flex-shrink-0" />
-              <span><strong>跨平台全生态支持</strong>：macOS (Apple Silicon/Intel)、Windows、Linux 及 Web</span>
+              <span>
+                <strong>开发提效工具箱</strong>：一键粘贴/URL 导入、智能修复宽松 JSON、键名排序、TS/Go/Schema 自动生成
+              </span>
             </div>
           </div>
 
@@ -128,9 +135,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({ isOpen, onClose }) => {
 
         {/* Modal Footer */}
         <div className="px-5 py-3.5 bg-gray-50 dark:bg-[#18181b] border-t border-gray-200 dark:border-[#2d2d34] flex items-center justify-between text-xs">
-          <span className="text-[11px] text-gray-400 dark:text-gray-500">
-            © 2026 lileyi. All rights reserved.
-          </span>
+          <span className="text-[11px] text-gray-400 dark:text-gray-500">© 2026 lileyi. All rights reserved.</span>
           <button
             onClick={onClose}
             style={{ backgroundColor: 'var(--accent-primary)' }}

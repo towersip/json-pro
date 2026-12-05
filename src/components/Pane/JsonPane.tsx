@@ -1,7 +1,7 @@
 import React, { Suspense } from 'react'
-import { AlertCircle, Loader2 } from 'lucide-react'
-import { TabItem, SearchOptions, VirtualTreeNode, NodeCopyMode } from '../../types'
-import { SearchBar } from '../SearchBar/SearchBar'
+import { AlertCircle, Loader2, Wrench, Code2, FileCode, X } from 'lucide-react'
+import { TabItem, SearchOptions, VirtualTreeNode, NodeCopyMode, SchemaLanguage, ViewMode } from '../../types'
+import { SearchBar, SearchBarHandle } from '../SearchBar/SearchBar'
 import { VirtualJsonTree } from '../TreeView/VirtualJsonTree'
 import { JsonTableView } from '../TableView/JsonTableView'
 import { JsonStatsView } from '../StatsView/JsonStatsView'
@@ -15,8 +15,12 @@ const MonacoJsonEditor = React.lazy(() =>
 interface JsonPaneProps {
   tab: TabItem
   theme: 'dark' | 'light'
+  searchBarRef?: React.Ref<SearchBarHandle>
+  focusNodePath?: string
   onToggleNode: (node: VirtualTreeNode) => void
   onExpandLevel: (level: number) => void
+  onExpandSubtree: (path: string) => void
+  onCollapseSubtree: (path: string) => void
   onCollapseAll: () => void
   onExpandAll: () => void
   onSearchChange: (q: string) => void
@@ -27,17 +31,35 @@ interface JsonPaneProps {
   onExecuteJsonPath: (p: string) => void
   onResetJsonPath: () => void
   onFilterPath: (path: string) => void
+  onOpenArrayInTable: (path: string) => void
+  onJumpToPath: (path: string) => void
+  onOpenInNewTab: (jsonText: string, title: string) => void
   onCopyNodeJson?: (node: VirtualTreeNode, mode: NodeCopyMode) => Promise<string>
   onEditorChange: (text: string) => void
-  onFormat: () => void
+  onApplyEditor: () => void
+  onSave: () => void
+  onRepairJson: () => void
+  onSwitchToJsonL: () => void
+  onJumpToErrorInEditor: () => void
+  onDismissError: () => void
+  onSwitchViewMode: (mode: ViewMode) => void
   onSelectTableArrayKey: (key: string) => void
+  onTablePageChange: (page: number) => void
+  onTablePageSizeChange: (pageSize: number) => void
+  onExportFullTable: (format: 'csv' | 'json', visibleColumns: string[], flatten: boolean) => Promise<string>
+  onGenerateSchema: (language: SchemaLanguage) => Promise<string>
+  onNotify: (type: 'success' | 'error' | 'info' | 'warning', text: string) => void
 }
 
 export const JsonPaneComponent: React.FC<JsonPaneProps> = ({
   tab,
   theme,
+  searchBarRef,
+  focusNodePath,
   onToggleNode,
   onExpandLevel,
+  onExpandSubtree,
+  onCollapseSubtree,
   onCollapseAll,
   onExpandAll,
   onSearchChange,
@@ -48,22 +70,47 @@ export const JsonPaneComponent: React.FC<JsonPaneProps> = ({
   onExecuteJsonPath,
   onResetJsonPath,
   onFilterPath,
+  onOpenArrayInTable,
+  onJumpToPath,
+  onOpenInNewTab,
   onCopyNodeJson,
   onEditorChange,
-  onFormat,
+  onApplyEditor,
+  onSave,
+  onRepairJson,
+  onSwitchToJsonL,
+  onJumpToErrorInEditor,
+  onDismissError,
+  onSwitchViewMode,
   onSelectTableArrayKey,
+  onTablePageChange,
+  onTablePageSizeChange,
+  onExportFullTable,
+  onGenerateSchema,
+  onNotify,
 }) => {
+  const matchedSearchPath = tab.flatNodes.filter((node) => node.isMatched)[tab.searchMatchIndex ?? 0]?.path
+  const selectedTreePath = matchedSearchPath || focusNodePath
+
   return (
     <div className="flex-1 flex flex-col h-full overflow-hidden bg-white dark:bg-[#18181b] relative select-none">
       {/* Search and JSONPath Toolbar (Shown in Tree and Table modes) */}
       {!tab.isLargeFile && (tab.viewMode === 'tree' || tab.viewMode === 'table') && (
         <SearchBar
+          ref={searchBarRef}
+          viewMode={tab.viewMode}
           searchQuery={tab.searchQuery}
           searchOptions={tab.searchOptions}
           jsonPathQuery={tab.jsonPathQuery}
+          isFiltered={tab.isFiltered}
+          filteredMatchCount={tab.matchCount}
+          jsonPathTimeMs={tab.jsonPathTimeMs}
           matchCount={tab.searchMatchCount}
+          visibleMatchCount={tab.searchVisibleMatchCount}
           currentMatchIndex={tab.searchMatchIndex}
           isJsonPathLoading={tab.isLoading}
+          topLevelKeys={tab.stats?.topLevelKeys}
+          candidateArrays={tab.candidateArrays}
           onSearchChange={onSearchChange}
           onOptionsChange={onSearchOptionsChange}
           onNextMatch={onNextSearchMatch}
@@ -89,7 +136,7 @@ export const JsonPaneComponent: React.FC<JsonPaneProps> = ({
                   {tab.loadingMessage || '正在极速处理数据...'}
                 </h4>
                 <p className="text-[11px] text-gray-400 font-mono mt-0.5">
-                  {tab.title} ({Math.round(tab.fileSize / 1024)} KB)
+                  {tab.title} ({Math.max(1, Math.round(tab.fileSize / 1024))} KB)
                 </p>
               </div>
               <div className="w-full bg-gray-200 dark:bg-[#18181b] rounded-full h-1.5 overflow-hidden border border-gray-300 dark:border-[#2d2d32]">
@@ -102,12 +149,59 @@ export const JsonPaneComponent: React.FC<JsonPaneProps> = ({
           </div>
         )}
 
-        {/* Error Banner */}
+        {/* Rich Error Recovery Banner */}
         {tab.error && (
-          <div className="bg-rose-50 dark:bg-rose-950/40 border-b border-rose-200 dark:border-rose-800/50 px-3 py-1.5 flex items-center justify-between text-rose-700 dark:text-rose-300 text-xs">
-            <div className="flex items-center space-x-1.5">
-              <AlertCircle className="w-3.5 h-3.5 text-rose-500 dark:text-rose-400 flex-shrink-0" />
-              <span className="truncate">{tab.error}</span>
+          <div className="bg-rose-50 dark:bg-rose-950/40 border-b border-rose-200 dark:border-rose-800/50 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-rose-700 dark:text-rose-200 text-xs">
+            <div className="flex items-center space-x-2 min-w-0 flex-1">
+              <AlertCircle className="w-4 h-4 text-rose-500 dark:text-rose-400 flex-shrink-0" />
+              <div className="min-w-0">
+                <div className="font-medium truncate">{tab.error}</div>
+                {tab.parseErrorDetail?.snippet && (
+                  <div className="font-mono text-[11px] text-rose-600/80 dark:text-rose-300/80 truncate mt-0.5">
+                    {tab.parseErrorDetail.snippet}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center space-x-1.5 flex-shrink-0">
+              {tab.parseErrorDetail?.canTryRepair && !tab.isLargeFile && (
+                <button
+                  onClick={onRepairJson}
+                  className="flex items-center space-x-1 px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-medium shadow-xs"
+                >
+                  <Wrench className="w-3 h-3" />
+                  <span>智能修复 JSON</span>
+                </button>
+              )}
+
+              {!tab.isJsonL && !tab.isLargeFile && (tab.parseErrorDetail?.canTryJsonL || tab.rawText.includes('\n')) && (
+                <button
+                  onClick={onSwitchToJsonL}
+                  className="flex items-center space-x-1 px-2 py-1 rounded-md bg-white dark:bg-[#2a2a30] hover:bg-gray-100 dark:hover:bg-[#35353d] text-gray-800 dark:text-gray-200 border border-rose-300 dark:border-rose-700/60 text-[11px]"
+                >
+                  <FileCode className="w-3 h-3 text-indigo-500" />
+                  <span>按 JSONL 解析</span>
+                </button>
+              )}
+
+              {tab.viewMode !== 'editor' && !tab.isLargeFile && (
+                <button
+                  onClick={onJumpToErrorInEditor}
+                  className="flex items-center space-x-1 px-2 py-1 rounded-md bg-white dark:bg-[#2a2a30] hover:bg-gray-100 dark:hover:bg-[#35353d] text-gray-800 dark:text-gray-200 border border-rose-300 dark:border-rose-700/60 text-[11px]"
+                >
+                  <Code2 className="w-3 h-3 text-blue-500" />
+                  <span>在编辑器定位</span>
+                </button>
+              )}
+
+              <button
+                onClick={onDismissError}
+                className="p-1 text-rose-500 hover:text-rose-800 dark:hover:text-rose-200 rounded"
+                title="关闭提示"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
             </div>
           </div>
         )}
@@ -120,56 +214,80 @@ export const JsonPaneComponent: React.FC<JsonPaneProps> = ({
               title={tab.title}
               fileSize={tab.fileSize}
               viewMode={tab.viewMode}
+              onSwitchViewMode={onSwitchViewMode}
             />
           ) : (
             <>
-          {tab.viewMode === 'tree' && (
-            <VirtualJsonTree
-              nodes={tab.flatNodes}
-              onToggleNode={onToggleNode}
-              onFilterPath={onFilterPath}
-              onCopyNodeJson={onCopyNodeJson}
-              selectedPath={tab.flatNodes.filter((node) => node.isMatched)[tab.searchMatchIndex ?? 0]?.path}
-              searchQuery={tab.searchQuery}
-              searchOptions={tab.searchOptions}
-            />
-          )}
+              {tab.viewMode === 'tree' && (
+                <VirtualJsonTree
+                  nodes={tab.flatNodes}
+                  onToggleNode={onToggleNode}
+                  onExpandSubtree={onExpandSubtree}
+                  onCollapseSubtree={onCollapseSubtree}
+                  onFilterPath={onFilterPath}
+                  onOpenArrayInTable={onOpenArrayInTable}
+                  onOpenInNewTab={onOpenInNewTab}
+                  onCopyNodeJson={onCopyNodeJson}
+                  selectedPath={selectedTreePath}
+                  searchQuery={tab.searchQuery}
+                  searchOptions={tab.searchOptions}
+                />
+              )}
 
-          {tab.viewMode === 'table' && (
-            <JsonTableView
-              candidateArrays={tab.candidateArrays}
-              rows={tab.tableRows}
-              columns={tab.tableColumns}
-              onSelectArrayKey={onSelectTableArrayKey}
-            />
-          )}
+              {tab.viewMode === 'table' && (
+                <JsonTableView
+                  tabTitle={tab.title}
+                  candidateArrays={tab.candidateArrays}
+                  selectedArrayKey={tab.tableArrayKey}
+                  rows={tab.tableRows}
+                  columns={tab.tableColumns}
+                  totalRows={tab.tableTotalRows}
+                  page={tab.tablePage}
+                  pageSize={tab.tablePageSize}
+                  onSelectArrayKey={onSelectTableArrayKey}
+                  onPageChange={onTablePageChange}
+                  onPageSizeChange={onTablePageSizeChange}
+                  onExportFullTable={onExportFullTable}
+                  onOpenInNewTab={onOpenInNewTab}
+                />
+              )}
 
-          {tab.viewMode === 'editor' && (
-            <Suspense
-              fallback={
-                <div className="flex items-center justify-center h-full text-gray-400 text-xs space-x-2">
-                  <Loader2 className="w-4 h-4 animate-spin text-blue-500" />
-                  <span>正在按需载入 Monaco 源码编辑器...</span>
-                </div>
-              }
-            >
-              <MonacoJsonEditor
-                value={tab.rawText}
-                onChange={onEditorChange}
-                onFormat={onFormat}
-                fileSize={tab.fileSize}
-                theme={theme}
-              />
-            </Suspense>
-          )}
+              {tab.viewMode === 'editor' && (
+                <Suspense
+                  fallback={
+                    <div className="flex items-center justify-center h-full text-gray-400 text-xs space-x-2">
+                      <Loader2 className="w-4 h-4 animate-spin text-blue-500" />
+                      <span>正在载入本地 Monaco 源码编辑器...</span>
+                    </div>
+                  }
+                >
+                  <MonacoJsonEditor
+                    tabId={tab.id}
+                    value={tab.rawText}
+                    isJsonL={tab.isJsonL}
+                    isDirty={tab.isDirty}
+                    canSaveDirect={Boolean(tab.filePath && window.electronAPI)}
+                    cursorTarget={tab.editorCursorTarget}
+                    onChange={onEditorChange}
+                    onApply={onApplyEditor}
+                    onSave={onSave}
+                    onNotify={onNotify}
+                    fileSize={tab.fileSize}
+                    theme={theme}
+                  />
+                </Suspense>
+              )}
 
-          {tab.viewMode === 'stats' && tab.stats && (
-            <JsonStatsView
-              stats={tab.stats}
-              rawTextLength={tab.fileSize}
-            />
-          )}
-
+              {tab.viewMode === 'stats' && tab.stats && (
+                <JsonStatsView
+                  tabId={tab.id}
+                  tabTitle={tab.title}
+                  stats={tab.stats}
+                  rawTextLength={tab.fileSize}
+                  onJumpToPath={onJumpToPath}
+                  onGenerateSchema={onGenerateSchema}
+                />
+              )}
             </>
           )}
         </div>

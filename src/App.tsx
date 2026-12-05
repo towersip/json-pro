@@ -1,28 +1,109 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react'
+import { Upload, CheckCircle2, AlertCircle, Info, AlertTriangle, X } from 'lucide-react'
 import { Header } from './components/Header/Header'
 import { JsonPane } from './components/Pane/JsonPane'
+import { SearchBarHandle } from './components/SearchBar/SearchBar'
 import { StatusBar } from './components/Footer/StatusBar'
 import { GenerateSampleModal } from './components/Modals/GenerateSampleModal'
 import { ExportModal } from './components/Modals/ExportModal'
 import { AboutModal } from './components/Modals/AboutModal'
-import { TabItem, ViewMode, SearchOptions, VirtualTreeNode, NodeCopyMode } from './types'
-import { getFileName, isJsonLinesFile, isLargeFileSize, openFile, openFileFromPath as readFileFromPath } from './services/fileService'
+import { ImportModal } from './components/Modals/ImportModal'
+import { ShortcutsModal } from './components/Modals/ShortcutsModal'
+import {
+  TabItem,
+  ViewMode,
+  SearchOptions,
+  VirtualTreeNode,
+  NodeCopyMode,
+  JsonStats,
+  RecentFileItem,
+  ToastMessage,
+  SchemaLanguage,
+} from './types'
+import {
+  clearRecentFiles,
+  copyTextToClipboard,
+  getRecentFiles,
+  isJsonLinesFile,
+  openFileFromPath as readFileFromPath,
+  openFiles,
+  OpenFileData,
+  readBrowserFile,
+  readTextFromClipboard,
+  recordRecentFile,
+  saveFile,
+  saveFileDirect,
+} from './services/fileService'
 import { saveLargeFile } from './services/largeJsonService'
 import { generateSampleJson } from './services/sampleDataService'
+import { looksLikeJsonLines, repairJsonString, tryUnwrapEscapedJson } from './services/jsonUtils'
 import { useTheme } from './hooks/useTheme'
 
 type ExportFormat = 'formatted' | 'minified' | 'csv' | 'jsonl'
 type ExportScope = 'all' | 'filtered'
 
+const DEFAULT_TABLE_PAGE_SIZE = 1000
+
 function createTabId(): string {
   return `tab-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
 }
 
+function createEmptyStats(fileSize = 0): JsonStats {
+  return {
+    fileSize,
+    totalNodes: 0,
+    totalKeys: 0,
+    uniqueKeys: 0,
+    maxDepth: 0,
+    arrayCount: 0,
+    objectCount: 0,
+    stringCount: 0,
+    numberCount: 0,
+    booleanCount: 0,
+    nullCount: 0,
+    typeDistribution: {},
+    topLevelKeys: [],
+    parseTimeMs: 0,
+  }
+}
+
+function createBaseTab(overrides: Partial<TabItem> & { id: string; title: string }): TabItem {
+  const fileSize = overrides.fileSize ?? overrides.rawText?.length ?? 0
+  return {
+    fileSize,
+    rawText: '',
+    flatNodes: [],
+    candidateArrays: [],
+    tableRows: [],
+    tableColumns: [],
+    tableTotalRows: 0,
+    tablePage: 0,
+    tablePageSize: DEFAULT_TABLE_PAGE_SIZE,
+    tableArrayKey: '$',
+    isJsonL: false,
+    viewMode: 'tree',
+    searchQuery: '',
+    searchOptions: {
+      caseSensitive: false,
+      isRegex: false,
+      searchKeys: true,
+      searchValues: true,
+      filterOnlyMatches: false,
+    },
+    jsonPathQuery: '',
+    isFiltered: false,
+    stats: createEmptyStats(fileSize),
+    isLoading: false,
+    parseProgress: 100,
+    ...overrides,
+  }
+}
+
 export function App() {
   // Theme hook
-  const { theme, resolvedTheme, accent, setTheme, setAccent, toggleTheme } = useTheme()
+  const { theme, resolvedTheme, accent, setTheme, setAccent } = useTheme()
 
-  // Parser Worker
+  // Parser Worker & request resolvers
   const parserWorkerRef = useRef<Worker | null>(null)
   const requestSequenceRef = useRef(0)
   const latestRequestRef = useRef(new Map<string, number>())
@@ -32,6 +113,10 @@ export function App() {
   const nodeJsonResolversRef = useRef(
     new Map<number, { resolve: (content: string) => void; reject: (error: Error) => void }>()
   )
+  const schemaResolversRef = useRef(
+    new Map<number, { resolve: (code: string) => void; reject: (error: Error) => void }>()
+  )
+  const searchBarRef = useRef<SearchBarHandle | null>(null)
 
   const createWorkerRequest = useCallback((key: string): number => {
     const requestId = ++requestSequenceRef.current
@@ -43,14 +128,53 @@ export function App() {
     return requestId === undefined || latestRequestRef.current.get(key) === requestId
   }, [])
 
-  // Modals
+  // Modals & UI overlays
   const [isSampleModalOpen, setIsSampleModalOpen] = useState(false)
   const [isExportModalOpen, setIsExportModalOpen] = useState(false)
   const [isAboutModalOpen, setIsAboutModalOpen] = useState(false)
+  const [isShortcutsModalOpen, setIsShortcutsModalOpen] = useState(false)
+  const [importModalState, setImportModalState] = useState<{ open: boolean; mode: 'paste' | 'url' }>({
+    open: false,
+    mode: 'paste',
+  })
+  const [isDraggingFile, setIsDraggingFile] = useState(false)
+  const dragDepthRef = useRef(0)
+
+  // Toast notifications
+  const [toasts, setToasts] = useState<ToastMessage[]>([])
+  const addToast = useCallback(
+    (
+      type: ToastMessage['type'],
+      text: string,
+      opts?: { actionLabel?: string; onAction?: () => void; durationMs?: number }
+    ) => {
+      const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+      setToasts((prev) => [...prev.slice(-3), { id, type, text, actionLabel: opts?.actionLabel, onAction: opts?.onAction }])
+      const duration = opts?.durationMs ?? (type === 'error' ? 4200 : 2600)
+      window.setTimeout(() => {
+        setToasts((prev) => prev.filter((item) => item.id !== id))
+      }, duration)
+    },
+    []
+  )
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((item) => item.id !== id))
+  }, [])
+
+  // Recent files
+  const [recentFiles, setRecentFiles] = useState<RecentFileItem[]>(() => getRecentFiles())
 
   // Tabs state
   const [tabs, setTabs] = useState<TabItem[]>([])
   const [activeTabId, setActiveTabId] = useState<string>('tab-1')
+  const [focusNodePathByTab, setFocusNodePathByTab] = useState<Record<string, string | undefined>>({})
+
+  const tabsRef = useRef<TabItem[]>(tabs)
+  tabsRef.current = tabs
+  const activeTabIdRef = useRef<string>(activeTabId)
+  activeTabIdRef.current = activeTabId
+  const openingFilePathsRef = useRef<Set<string>>(new Set())
 
   const activeTab = tabs.find((t) => t.id === activeTabId) || tabs[0]
 
@@ -69,14 +193,12 @@ export function App() {
         if (!isLatestWorkerRequest(`parse:${tabId}`, requestId)) return
         setTabs((prev) =>
           prev.map((tab) =>
-            tab.id === tabId
-              ? { ...tab, parseProgress: progress, loadingMessage: message }
-              : tab
+            tab.id === tabId ? { ...tab, parseProgress: progress, loadingMessage: message } : tab
           )
         )
       } else if (type === 'PARSE_SUCCESS') {
         if (!isLatestWorkerRequest(`parse:${tabId}`, requestId)) return
-        const { stats, flatNodes, candidateArrays, initialTable } = payload
+        const { stats, flatNodes, candidateArrays, initialTable, isJsonL, autoDetectedJsonL } = payload
         setTabs((prev) =>
           prev.map((tab) =>
             tab.id === tabId
@@ -87,38 +209,69 @@ export function App() {
                   candidateArrays: candidateArrays || [],
                   tableRows: initialTable?.rows || [],
                   tableColumns: initialTable?.columns || [],
+                  tableTotalRows: initialTable?.totalRows ?? initialTable?.rows?.length ?? 0,
+                  tablePage: initialTable?.page ?? 0,
+                  tablePageSize: initialTable?.pageSize ?? DEFAULT_TABLE_PAGE_SIZE,
+                  tableArrayKey: initialTable?.arrayKey || candidateArrays?.[0]?.path || '$',
+                  isJsonL: Boolean(isJsonL),
+                  autoDetectedJsonL: Boolean(autoDetectedJsonL),
                   isLoading: false,
                   parseProgress: 100,
                   loadingMessage: undefined,
                   error: undefined,
-                  isDirty: false,
+                  parseErrorDetail: undefined,
                   matchCount: undefined,
                   searchMatchCount: 0,
+                  searchVisibleMatchCount: 0,
                   searchMatchIndex: 0,
                 }
               : tab
           )
         )
+        if (autoDetectedJsonL) {
+          addToast('info', '已自动识别为 JSON Lines (JSONL) 逐行格式并完成解析')
+        }
       } else if (type === 'TREE_REBUILT') {
         if (!isLatestWorkerRequest(`tree:${tabId}`, requestId)) return
-        const { flatNodes } = payload
-        setTabs((prev) =>
-          prev.map((tab) =>
-            tab.id === tabId ? { ...tab, flatNodes } : tab
-          )
-        )
-      } else if (type === 'JSONPATH_SUCCESS') {
-        if (!isLatestWorkerRequest(`jsonpath:${tabId}`, requestId)) return
-        const { flatNodes, matchCount, path } = payload
+        const { flatNodes, focusPath } = payload
+        const visibleMatches = (flatNodes as VirtualTreeNode[]).filter((n) => n.isMatched).length
         setTabs((prev) =>
           prev.map((tab) =>
             tab.id === tabId
               ? {
                   ...tab,
-                  isFiltered: path && path.trim() !== '',
                   flatNodes,
+                  searchVisibleMatchCount: tab.searchQuery.trim() ? visibleMatches : 0,
+                }
+              : tab
+          )
+        )
+        if (focusPath) {
+          setFocusNodePathByTab((prev) => ({ ...prev, [tabId]: focusPath }))
+        }
+      } else if (type === 'JSONPATH_SUCCESS') {
+        if (!isLatestWorkerRequest(`jsonpath:${tabId}`, requestId)) return
+        const { flatNodes, candidateArrays, initialTable, matchCount, timeMs, path } = payload
+        setTabs((prev) =>
+          prev.map((tab) =>
+            tab.id === tabId
+              ? {
+                  ...tab,
+                  isFiltered: Boolean(path && path.trim() !== ''),
+                  jsonPathQuery: path || '',
+                  jsonPathTimeMs: timeMs,
+                  flatNodes,
+                  candidateArrays: candidateArrays || [],
+                  tableRows: initialTable?.rows || [],
+                  tableColumns: initialTable?.columns || [],
+                  tableTotalRows: initialTable?.totalRows ?? initialTable?.rows?.length ?? 0,
+                  tablePage: initialTable?.page ?? 0,
+                  tablePageSize: initialTable?.pageSize ?? DEFAULT_TABLE_PAGE_SIZE,
+                  tableArrayKey: initialTable?.arrayKey || candidateArrays?.[0]?.path || '$',
                   matchCount,
                   isLoading: false,
+                  error: undefined,
+                  parseErrorDetail: undefined,
                 }
               : tab
           )
@@ -128,7 +281,7 @@ export function App() {
         setTabs((prev) =>
           prev.map((tab) =>
             tab.id === tabId
-              ? { ...tab, error: payload.error, isLoading: false }
+              ? { ...tab, error: `JSONPath 错误: ${payload.error}`, parseErrorDetail: undefined, isLoading: false }
               : tab
           )
         )
@@ -137,22 +290,49 @@ export function App() {
         setTabs((prev) =>
           prev.map((tab) =>
             tab.id === tabId
-              ? { ...tab, flatNodes: payload.flatNodes, searchMatchCount: payload.matchCount, searchMatchIndex: 0, error: undefined }
+              ? {
+                  ...tab,
+                  flatNodes: payload.flatNodes,
+                  searchMatchCount: payload.matchCount,
+                  searchVisibleMatchCount: payload.visibleMatchCount ?? payload.matchCount,
+                  searchMatchIndex: 0,
+                  error: undefined,
+                  parseErrorDetail: undefined,
+                }
               : tab
           )
         )
       } else if (type === 'SEARCH_ERROR') {
         if (!isLatestWorkerRequest(`search:${tabId}`, requestId)) return
         setTabs((prev) =>
-          prev.map((tab) => (tab.id === tabId ? { ...tab, error: payload.error, searchMatchCount: 0, searchMatchIndex: 0 } : tab))
+          prev.map((tab) =>
+            tab.id === tabId
+              ? {
+                  ...tab,
+                  error: payload.error,
+                  parseErrorDetail: undefined,
+                  searchMatchCount: 0,
+                  searchVisibleMatchCount: 0,
+                  searchMatchIndex: 0,
+                }
+              : tab
+          )
         )
       } else if (type === 'TABLE_SLICE_RESULT') {
         if (!isLatestWorkerRequest(`table:${tabId}`, requestId)) return
-        const { rows, columns } = payload
+        const { rows, columns, totalRows, page, pageSize, arrayKey } = payload
         setTabs((prev) =>
           prev.map((tab) =>
             tab.id === tabId
-              ? { ...tab, tableRows: rows, tableColumns: columns }
+              ? {
+                  ...tab,
+                  tableRows: rows,
+                  tableColumns: columns,
+                  tableTotalRows: totalRows ?? rows.length,
+                  tablePage: page ?? 0,
+                  tablePageSize: pageSize ?? tab.tablePageSize,
+                  tableArrayKey: arrayKey || tab.tableArrayKey,
+                }
               : tab
           )
         )
@@ -165,6 +345,7 @@ export function App() {
                   ...tab,
                   isLoading: false,
                   error: payload.error,
+                  parseErrorDetail: payload.detail,
                   loadingMessage: undefined,
                 }
               : tab
@@ -181,6 +362,18 @@ export function App() {
         if (resolver) {
           nodeJsonResolversRef.current.delete(requestId)
           resolver.reject(new Error(payload.error || '复制节点 JSON 失败'))
+        }
+      } else if (type === 'SCHEMA_RESULT') {
+        const resolver = schemaResolversRef.current.get(requestId)
+        if (resolver) {
+          schemaResolversRef.current.delete(requestId)
+          resolver.resolve(payload.code)
+        }
+      } else if (type === 'SCHEMA_ERROR') {
+        const resolver = schemaResolversRef.current.get(requestId)
+        if (resolver) {
+          schemaResolversRef.current.delete(requestId)
+          resolver.reject(new Error(payload.error || 'Schema 生成失败'))
         }
       } else if (type === 'EXPORT_CONTENT_RESULT') {
         const resolver = exportResolversRef.current.get(requestId)
@@ -199,45 +392,15 @@ export function App() {
 
     // Load initial welcome.json tab
     const initialText = generateSampleJson('small')
-    const initialTab: TabItem = {
+    const initialTab = createBaseTab({
       id: 'tab-1',
       title: 'welcome.json',
       fileSize: initialText.length,
       rawText: initialText,
-      flatNodes: [],
-      candidateArrays: [],
-      tableRows: [],
-      tableColumns: [],
-      isJsonL: false,
-      viewMode: 'tree',
-      searchQuery: '',
-      searchOptions: {
-        caseSensitive: false,
-        isRegex: false,
-        searchKeys: true,
-        searchValues: true,
-      },
-      jsonPathQuery: '',
-      isFiltered: false,
-      stats: {
-        fileSize: initialText.length,
-        totalNodes: 0,
-        totalKeys: 0,
-        maxDepth: 0,
-        arrayCount: 0,
-        objectCount: 0,
-        stringCount: 0,
-        numberCount: 0,
-        booleanCount: 0,
-        nullCount: 0,
-        typeDistribution: {},
-        topLevelKeys: [],
-        parseTimeMs: 0,
-      },
       isLoading: true,
       parseProgress: 10,
       loadingMessage: '正在初始化...',
-    }
+    })
 
     setTabs([initialTab])
     setActiveTabId('tab-1')
@@ -263,45 +426,146 @@ export function App() {
         resolver.reject(new Error('解析引擎已重启'))
       }
       nodeJsonResolversRef.current.clear()
+      for (const resolver of schemaResolversRef.current.values()) {
+        resolver.reject(new Error('解析引擎已重启'))
+      }
+      schemaResolversRef.current.clear()
       worker.terminate()
       if (parserWorkerRef.current === worker) parserWorkerRef.current = null
     }
-  }, [createWorkerRequest, isLatestWorkerRequest])
+  }, [createWorkerRequest, isLatestWorkerRequest, addToast])
 
   // Parse raw text for a tab via Worker
-  const parseTabContent = useCallback((tabId: string, rawText: string, isJsonL = false, fileSize?: number) => {
-    const requestId = createWorkerRequest(`parse:${tabId}`)
-    setTabs((prev) =>
-      prev.map((t) =>
-        t.id === tabId
-          ? {
-              ...t,
-              rawText,
-              isJsonL,
-              fileSize: fileSize ?? rawText.length,
-              flatNodes: [],
-              candidateArrays: [],
-              tableRows: [],
-              tableColumns: [],
-              isLoading: true,
-              parseProgress: 15,
-              loadingMessage: '正在读取分块并解析...',
-              error: undefined,
-              isFiltered: false,
-              searchQuery: '',
-              searchMatchIndex: 0,
-              jsonPathQuery: '',
-              matchCount: undefined,
-            }
-          : t
+  const parseTabContent = useCallback(
+    (tabId: string, rawText: string, isJsonL = false, fileSize?: number, keepDirty = false) => {
+      const requestId = createWorkerRequest(`parse:${tabId}`)
+      setTabs((prev) =>
+        prev.map((t) =>
+          t.id === tabId
+            ? {
+                ...t,
+                rawText,
+                isJsonL,
+                fileSize: fileSize ?? rawText.length,
+                flatNodes: [],
+                candidateArrays: [],
+                tableRows: [],
+                tableColumns: [],
+                tableTotalRows: 0,
+                tablePage: 0,
+                isLoading: true,
+                parseProgress: 15,
+                loadingMessage: '正在读取分块并解析...',
+                error: undefined,
+                parseErrorDetail: undefined,
+                isFiltered: false,
+                searchQuery: '',
+                searchMatchCount: 0,
+                searchVisibleMatchCount: 0,
+                searchMatchIndex: 0,
+                jsonPathQuery: '',
+                jsonPathTimeMs: undefined,
+                matchCount: undefined,
+                isDirty: keepDirty ? t.isDirty : false,
+              }
+            : t
+        )
       )
-    )
 
-    parserWorkerRef.current?.postMessage({
-      type: 'PARSE_RAW',
-      payload: { tabId, requestId, rawText, isJsonL, fileSize: fileSize ?? rawText.length },
-    })
-  }, [createWorkerRequest])
+      parserWorkerRef.current?.postMessage({
+        type: 'PARSE_RAW',
+        payload: { tabId, requestId, rawText, isJsonL, fileSize: fileSize ?? rawText.length },
+      })
+    },
+    [createWorkerRequest]
+  )
+
+  // Helper: add a new tab cleanly (replaces untouched welcome.json and frees its worker store)
+  const addOrReplaceWelcomeTab = useCallback(
+    (newTab: TabItem, parseAfterAdd = false) => {
+      let replacedWelcomeId: string | null = null
+      setTabs((prev) => {
+        if (
+          prev.length === 1 &&
+          prev[0].title === 'welcome.json' &&
+          !prev[0].isDirty &&
+          !prev[0].filePath
+        ) {
+          replacedWelcomeId = prev[0].id
+          return [newTab]
+        }
+        return [...prev, newTab]
+      })
+      if (replacedWelcomeId) {
+        parserWorkerRef.current?.postMessage({
+          type: 'CLEANUP_TAB',
+          payload: { tabId: replacedWelcomeId },
+        })
+      }
+      setActiveTabId(newTab.id)
+      if (parseAfterAdd && !newTab.isLargeFile) {
+        parseTabContent(newTab.id, newTab.rawText, newTab.isJsonL, newTab.fileSize)
+      }
+    },
+    [parseTabContent]
+  )
+
+  // Mount OpenFileData into a tab
+  const mountOpenFileData = useCallback(
+    (fileData: OpenFileData) => {
+      if (fileData.filePath) {
+        const existingTab = tabsRef.current.find((tab) => tab.filePath === fileData.filePath)
+        if (existingTab) {
+          setActiveTabId(existingTab.id)
+          return
+        }
+        setRecentFiles(
+          recordRecentFile({
+            filePath: fileData.filePath,
+            fileName: fileData.fileName,
+            fileSize: fileData.size,
+            isJsonL: fileData.isJsonL,
+          })
+        )
+      }
+
+      const newTabId = createTabId()
+      const newTab = createBaseTab({
+        id: newTabId,
+        title: fileData.fileName,
+        filePath: fileData.filePath,
+        fileSize: fileData.size,
+        rawText: fileData.content,
+        isJsonL: fileData.isJsonL,
+        isLargeFile: fileData.isLargeFile,
+        largeSource: fileData.largeSource,
+        isLoading: !fileData.isLargeFile,
+        parseProgress: fileData.isLargeFile ? 100 : 15,
+        loadingMessage: fileData.isLargeFile ? '按需模式已就绪' : '正在解析...',
+      })
+
+      addOrReplaceWelcomeTab(newTab, !fileData.isLargeFile)
+    },
+    [addOrReplaceWelcomeTab]
+  )
+
+  const openInNewTab = useCallback(
+    (jsonText: string, title: string, isJsonL = false, initialView: ViewMode = 'tree') => {
+      const newTabId = createTabId()
+      const newTab = createBaseTab({
+        id: newTabId,
+        title,
+        fileSize: jsonText.length,
+        rawText: jsonText,
+        isJsonL,
+        viewMode: initialView,
+        isLoading: true,
+        parseProgress: 15,
+      })
+      addOrReplaceWelcomeTab(newTab, true)
+    },
+    [addOrReplaceWelcomeTab]
+  )
 
   const requestNodeJson = useCallback(
     (tabId: string, node: VirtualTreeNode, mode: NodeCopyMode): Promise<string> => {
@@ -338,7 +602,7 @@ export function App() {
           return
         }
         exportResolversRef.current.set(requestId, { resolve, reject })
-        parserWorkerRef.current?.postMessage({
+        parserWorkerRef.current.postMessage({
           type: 'EXPORT_CONTENT',
           payload: {
             tabId,
@@ -352,283 +616,589 @@ export function App() {
     [createWorkerRequest]
   )
 
-  // Handle open file
+  const requestExportFullTable = useCallback(
+    (tabId: string, format: 'csv' | 'json', visibleColumns: string[], flatten: boolean): Promise<string> => {
+      const targetTab = tabsRef.current.find((t) => t.id === tabId)
+      const requestId = createWorkerRequest(`export:${tabId}`)
+      return new Promise((resolve, reject) => {
+        if (!parserWorkerRef.current || !targetTab) {
+          reject(new Error('解析引擎尚未就绪'))
+          return
+        }
+        exportResolversRef.current.set(requestId, { resolve, reject })
+        parserWorkerRef.current.postMessage({
+          type: 'EXPORT_TABLE',
+          payload: {
+            tabId,
+            arrayKey: targetTab.tableArrayKey || '$',
+            isFiltered: Boolean(targetTab.isFiltered),
+            format,
+            columns: visibleColumns,
+            flatten,
+            requestId,
+          },
+        })
+      })
+    },
+    [createWorkerRequest]
+  )
+
+  const requestSchemaCode = useCallback(
+    (tabId: string, language: SchemaLanguage): Promise<string> => {
+      const targetTab = tabsRef.current.find((t) => t.id === tabId)
+      const requestId = createWorkerRequest(`schema:${tabId}:${language}`)
+      return new Promise((resolve, reject) => {
+        if (!parserWorkerRef.current || !targetTab) {
+          reject(new Error('解析引擎尚未就绪'))
+          return
+        }
+        schemaResolversRef.current.set(requestId, { resolve, reject })
+        const rootName = (targetTab.title || 'Root').replace(/\.[^/.]+$/, '') || 'Root'
+        parserWorkerRef.current.postMessage({
+          type: 'GENERATE_SCHEMA',
+          payload: {
+            tabId,
+            language,
+            rootName,
+            isFiltered: Boolean(targetTab.isFiltered),
+            requestId,
+          },
+        })
+      })
+    },
+    [createWorkerRequest]
+  )
+
+  // Handle open files (multi-file enabled)
   const handleOpenFile = useCallback(async () => {
     try {
-      const fileData = await openFile()
-      if (!fileData) return
+      const loadedFiles = await openFiles()
+      if (loadedFiles.length === 0) return
+      for (const fileData of loadedFiles) {
+        mountOpenFileData(fileData)
+      }
+    } catch (err: any) {
+      addToast('error', `无法打开文件: ${err?.message || '未知错误'}`)
+    }
+  }, [mountOpenFileData, addToast])
 
-      const existingTab = fileData.filePath ? tabs.find((tab) => tab.filePath === fileData.filePath) : undefined
-      if (existingTab) {
-        setActiveTabId(existingTab.id)
+  // Open a file from file path (Finder / Recent Files / Electron Drop)
+  const openFileFromPath = useCallback(
+    async (filePath: string) => {
+      if (!filePath) return
+      const existingBeforeRead = tabsRef.current.find((tab) => tab.filePath === filePath)
+      if (existingBeforeRead) {
+        setActiveTabId(existingBeforeRead.id)
+        return
+      }
+      if (openingFilePathsRef.current.has(filePath)) return
+
+      openingFilePathsRef.current.add(filePath)
+      try {
+        const fileData = await readFileFromPath(filePath)
+        mountOpenFileData(fileData)
+      } catch (err: any) {
+        addToast('error', `打开失败: ${err?.message || filePath}`)
+      } finally {
+        openingFilePathsRef.current.delete(filePath)
+      }
+    },
+    [mountOpenFileData, addToast]
+  )
+
+  // One-click Quick Paste JSON from clipboard (Cmd+Shift+V)
+  const handleQuickPasteJson = useCallback(async () => {
+    try {
+      const raw = await readTextFromClipboard()
+      const trimmed = raw.trim()
+      if (!trimmed) {
+        setImportModalState({ open: true, mode: 'paste' })
+        addToast('info', '剪贴板为空，已为你打开粘贴导入窗口')
+        return
+      }
+      const unwrapped = tryUnwrapEscapedJson(trimmed)
+      if (unwrapped !== null) {
+        openInNewTab(unwrapped, 'clipboard.json', false)
+        addToast('success', '已从剪贴板读取并自动解包转义 JSON')
+        return
+      }
+      const isJsonL = looksLikeJsonLines(trimmed)
+      openInNewTab(trimmed, isJsonL ? 'clipboard.jsonl' : 'clipboard.json', isJsonL)
+      addToast('success', isJsonL ? '已从剪贴板解析 JSONL 数据' : '已从剪贴板解析 JSON 数据')
+    } catch {
+      setImportModalState({ open: true, mode: 'paste' })
+    }
+  }, [openInNewTab, addToast])
+
+  // Save active tab (Cmd+S / Cmd+Shift+S)
+  const handleSaveTab = useCallback(
+    async (tabId: string, forceSaveAs = false) => {
+      const targetTab = tabsRef.current.find((t) => t.id === tabId)
+      if (!targetTab) return
+
+      if (targetTab.isLargeFile) {
+        if (targetTab.largeSource) {
+          try {
+            const saved = await saveLargeFile(targetTab.largeSource, targetTab.title)
+            if (saved) addToast('success', '已复制保存大文件副本')
+          } catch (err: any) {
+            addToast('error', err?.message || '保存大文件失败')
+          }
+        }
         return
       }
 
-      const newTabId = createTabId()
-      const newTab: TabItem = {
-        id: newTabId,
-        title: fileData.fileName,
-        filePath: fileData.filePath,
-        fileSize: fileData.size,
-        rawText: fileData.content,
-        flatNodes: [],
-        candidateArrays: [],
-        tableRows: [],
-        tableColumns: [],
-        isJsonL: fileData.isJsonL,
-        isLargeFile: fileData.isLargeFile,
-        largeSource: fileData.largeSource,
-        viewMode: 'tree',
-        searchQuery: '',
-        searchOptions: {
-          caseSensitive: false,
-          isRegex: false,
-          searchKeys: true,
-          searchValues: true,
-        },
-        jsonPathQuery: '',
-        isFiltered: false,
-        stats: {
-          fileSize: fileData.size,
-          totalNodes: 0,
-          totalKeys: 0,
-          maxDepth: 0,
-          arrayCount: 0,
-          objectCount: 0,
-          stringCount: 0,
-          numberCount: 0,
-          booleanCount: 0,
-          nullCount: 0,
-          typeDistribution: {},
-          topLevelKeys: [],
-          parseTimeMs: 0,
-        },
-        isLoading: !fileData.isLargeFile,
-        parseProgress: fileData.isLargeFile ? 100 : 15,
-        loadingMessage: fileData.isLargeFile ? '按需模式已就绪' : undefined,
-      }
+      try {
+        if (!forceSaveAs && targetTab.filePath && window.electronAPI) {
+          await saveFileDirect(targetTab.filePath, targetTab.rawText)
+          setTabs((prev) =>
+            prev.map((t) =>
+              t.id === tabId ? { ...t, isDirty: false, fileSize: targetTab.rawText.length } : t
+            )
+          )
+          if (targetTab.isDirty) {
+            parseTabContent(tabId, targetTab.rawText, targetTab.isJsonL, targetTab.rawText.length, false)
+          }
+          addToast('success', `已保存到 ${targetTab.title}`)
+          return
+        }
 
-      setTabs((prev) =>
-        prev.length === 1 && prev[0].title === 'welcome.json' ? [newTab] : [...prev, newTab]
-      )
-      setActiveTabId(newTabId)
-      if (!fileData.isLargeFile) {
-        parseTabContent(newTabId, fileData.content, fileData.isJsonL, fileData.size)
+        const res = await saveFile(targetTab.rawText, targetTab.title)
+        if (!res.saved) return
+
+        setTabs((prev) =>
+          prev.map((t) =>
+            t.id === tabId
+              ? {
+                  ...t,
+                  isDirty: false,
+                  filePath: res.filePath ?? t.filePath,
+                  title: res.fileName ?? t.title,
+                  fileSize: targetTab.rawText.length,
+                }
+              : t
+          )
+        )
+        if (res.filePath && res.fileName) {
+          setRecentFiles(
+            recordRecentFile({
+              filePath: res.filePath,
+              fileName: res.fileName,
+              fileSize: targetTab.rawText.length,
+              isJsonL: targetTab.isJsonL,
+            })
+          )
+        }
+        if (targetTab.isDirty) {
+          parseTabContent(tabId, targetTab.rawText, targetTab.isJsonL, targetTab.rawText.length, false)
+        }
+        addToast('success', `已保存为 ${res.fileName || targetTab.title}`)
+      } catch (err: any) {
+        addToast('error', err?.message || '保存文件失败')
       }
-    } catch (err: any) {
-      alert(`无法打开文件: ${err?.message || '未知错误'}`)
+    },
+    [parseTabContent, addToast]
+  )
+
+  // Open Export Modal (sync dirty editor changes first so export never writes stale data!)
+  const handleOpenExportModal = useCallback(() => {
+    const current = tabsRef.current.find((t) => t.id === activeTabIdRef.current)
+    if (current && current.isDirty && !current.isLargeFile) {
+      parseTabContent(current.id, current.rawText, current.isJsonL, current.rawText.length, true)
     }
-  }, [parseTabContent, tabs])
+    setIsExportModalOpen(true)
+  }, [parseTabContent])
 
   // Tab management
   const handleNewTab = useCallback(() => {
-    const newTabId = createTabId()
     const emptyJson = '{\n  "title": "新建 JSON 文档",\n  "created": "' + new Date().toISOString() + '"\n}'
-    const newTab: TabItem = {
+    const newTabId = createTabId()
+    const newTab = createBaseTab({
       id: newTabId,
       title: 'untitled.json',
       fileSize: emptyJson.length,
       rawText: emptyJson,
-      flatNodes: [],
-      candidateArrays: [],
-      tableRows: [],
-      tableColumns: [],
-      isJsonL: false,
-      viewMode: 'tree',
-      searchQuery: '',
-      searchOptions: {
-        caseSensitive: false,
-        isRegex: false,
-        searchKeys: true,
-        searchValues: true,
-      },
-      jsonPathQuery: '',
-      isFiltered: false,
-      stats: {
-        fileSize: emptyJson.length,
-        totalNodes: 0,
-        totalKeys: 0,
-        maxDepth: 0,
-        arrayCount: 0,
-        objectCount: 0,
-        stringCount: 0,
-        numberCount: 0,
-        booleanCount: 0,
-        nullCount: 0,
-        typeDistribution: {},
-        topLevelKeys: [],
-        parseTimeMs: 0,
-      },
+      viewMode: 'editor',
       isLoading: true,
       parseProgress: 15,
-    }
+    })
     setTabs((prev) => [...prev, newTab])
     setActiveTabId(newTabId)
     parseTabContent(newTabId, emptyJson, false)
   }, [parseTabContent])
 
-  const handleCloseTab = useCallback((id: string) => {
-    if (tabs.length <= 1) return
-
-    // Clean up memory in Worker thread
-    parserWorkerRef.current?.postMessage({
-      type: 'CLEANUP_TAB',
-      payload: { tabId: id },
-    })
-
-    const nextTabs = tabs.filter((t) => t.id !== id)
-    setTabs(nextTabs)
-    if (activeTabId === id) {
-      setActiveTabId(nextTabs[0].id)
+  const cleanupTabsInWorker = useCallback((ids: string[]) => {
+    for (const id of ids) {
+      parserWorkerRef.current?.postMessage({ type: 'CLEANUP_TAB', payload: { tabId: id } })
     }
-  }, [tabs, activeTabId])
+  }, [])
 
-  // Node Toggle in Virtual Tree for a target tab
-  const handleToggleNodeForTab = useCallback((targetTabId: string, node: VirtualTreeNode) => {
-    const targetTab = tabs.find((t) => t.id === targetTabId)
-    if (!targetTab) return
-    const requestId = createWorkerRequest(`tree:${targetTabId}`)
-    parserWorkerRef.current?.postMessage({
-      type: 'TOGGLE_NODE',
-      payload: {
-        tabId: targetTab.id,
-        path: node.path,
-        isFiltered: targetTab.isFiltered,
-        requestId,
-      },
-    })
-  }, [tabs, createWorkerRequest])
+  const handleCloseTab = useCallback(
+    (id: string) => {
+      const currentTabs = tabsRef.current
+      if (currentTabs.length <= 1) return
 
-  // Tree Expand Level
-  const handleExpandLevelForTab = useCallback((targetTabId: string, level: number) => {
-    const targetTab = tabs.find((t) => t.id === targetTabId)
-    if (!targetTab) return
-    const requestId = createWorkerRequest(`tree:${targetTabId}`)
-    parserWorkerRef.current?.postMessage({
-      type: 'EXPAND_LEVEL',
-      payload: {
-        tabId: targetTab.id,
-        level,
-        isFiltered: targetTab.isFiltered,
-        requestId,
-      },
-    })
-  }, [tabs, createWorkerRequest])
+      const closedIdx = currentTabs.findIndex((t) => t.id === id)
+      cleanupTabsInWorker([id])
 
-  // Expand / Collapse All
-  const handleCollapseAllForTab = useCallback((targetTabId: string) => {
-    const targetTab = tabs.find((t) => t.id === targetTabId)
-    if (!targetTab) return
-    const requestId = createWorkerRequest(`tree:${targetTabId}`)
-    parserWorkerRef.current?.postMessage({
-      type: 'COLLAPSE_ALL',
-      payload: {
-        tabId: targetTab.id,
-        isFiltered: targetTab.isFiltered,
-        requestId,
-      },
-    })
-  }, [tabs, createWorkerRequest])
+      const nextTabs = currentTabs.filter((t) => t.id !== id)
+      setTabs(nextTabs)
+      if (activeTabIdRef.current === id && nextTabs.length > 0) {
+        const nextIdx = Math.min(Math.max(0, closedIdx), nextTabs.length - 1)
+        setActiveTabId(nextTabs[nextIdx].id)
+      }
+    },
+    [cleanupTabsInWorker]
+  )
 
-  const handleExpandAllForTab = useCallback((targetTabId: string) => {
-    handleExpandLevelForTab(targetTabId, 5)
-  }, [handleExpandLevelForTab])
+  const handleCloseOtherTabs = useCallback(
+    (keepId: string) => {
+      const toClose = tabsRef.current.filter((t) => t.id !== keepId).map((t) => t.id)
+      if (toClose.length === 0) return
+      cleanupTabsInWorker(toClose)
+      setTabs((prev) => prev.filter((t) => t.id === keepId))
+      setActiveTabId(keepId)
+    },
+    [cleanupTabsInWorker]
+  )
+
+  const handleCloseRightTabs = useCallback(
+    (id: string) => {
+      const currentTabs = tabsRef.current
+      const idx = currentTabs.findIndex((t) => t.id === id)
+      if (idx < 0 || idx >= currentTabs.length - 1) return
+      const toClose = currentTabs.slice(idx + 1).map((t) => t.id)
+      cleanupTabsInWorker(toClose)
+      const nextTabs = currentTabs.slice(0, idx + 1)
+      setTabs(nextTabs)
+      if (toClose.includes(activeTabIdRef.current)) {
+        setActiveTabId(id)
+      }
+    },
+    [cleanupTabsInWorker]
+  )
+
+  const handleDuplicateTab = useCallback(
+    (id: string) => {
+      const source = tabsRef.current.find((t) => t.id === id)
+      if (!source || source.isLargeFile) return
+      openInNewTab(source.rawText, `${source.title.replace(/\.[^/.]+$/, '')}_copy.${source.isJsonL ? 'jsonl' : 'json'}`, source.isJsonL)
+    },
+    [openInNewTab]
+  )
+
+  const handleReloadTab = useCallback(
+    async (id: string) => {
+      const source = tabsRef.current.find((t) => t.id === id)
+      if (!source?.filePath) return
+      try {
+        const fresh = await readFileFromPath(source.filePath)
+        if (fresh.isLargeFile) {
+          setTabs((prev) =>
+            prev.map((t) =>
+              t.id === id
+                ? { ...t, fileSize: fresh.size, isLargeFile: true, largeSource: fresh.largeSource, isDirty: false }
+                : t
+            )
+          )
+        } else {
+          parseTabContent(id, fresh.content, fresh.isJsonL, fresh.size, false)
+        }
+        addToast('success', `已从磁盘重新加载 ${source.title}`)
+      } catch (err: any) {
+        addToast('error', `重新加载失败: ${err?.message || '未知错误'}`)
+      }
+    },
+    [parseTabContent, addToast]
+  )
+
+  // Tree Operations
+  const handleToggleNodeForTab = useCallback(
+    (targetTabId: string, node: VirtualTreeNode) => {
+      const targetTab = tabsRef.current.find((t) => t.id === targetTabId)
+      if (!targetTab) return
+      const requestId = createWorkerRequest(`tree:${targetTabId}`)
+      parserWorkerRef.current?.postMessage({
+        type: 'TOGGLE_NODE',
+        payload: { tabId: targetTab.id, path: node.path, isFiltered: targetTab.isFiltered, requestId },
+      })
+    },
+    [createWorkerRequest]
+  )
+
+  const handleExpandLevelForTab = useCallback(
+    (targetTabId: string, level: number) => {
+      const targetTab = tabsRef.current.find((t) => t.id === targetTabId)
+      if (!targetTab) return
+      const requestId = createWorkerRequest(`tree:${targetTabId}`)
+      parserWorkerRef.current?.postMessage({
+        type: 'EXPAND_LEVEL',
+        payload: { tabId: targetTab.id, level, isFiltered: targetTab.isFiltered, requestId },
+      })
+    },
+    [createWorkerRequest]
+  )
+
+  const handleExpandSubtreeForTab = useCallback(
+    (targetTabId: string, path: string) => {
+      const targetTab = tabsRef.current.find((t) => t.id === targetTabId)
+      if (!targetTab) return
+      const requestId = createWorkerRequest(`tree:${targetTabId}`)
+      parserWorkerRef.current?.postMessage({
+        type: 'EXPAND_SUBTREE',
+        payload: { tabId: targetTab.id, path, isFiltered: targetTab.isFiltered, requestId },
+      })
+    },
+    [createWorkerRequest]
+  )
+
+  const handleCollapseSubtreeForTab = useCallback(
+    (targetTabId: string, path: string) => {
+      const targetTab = tabsRef.current.find((t) => t.id === targetTabId)
+      if (!targetTab) return
+      const requestId = createWorkerRequest(`tree:${targetTabId}`)
+      parserWorkerRef.current?.postMessage({
+        type: 'COLLAPSE_SUBTREE',
+        payload: { tabId: targetTab.id, path, isFiltered: targetTab.isFiltered, requestId },
+      })
+    },
+    [createWorkerRequest]
+  )
+
+  const handleCollapseAllForTab = useCallback(
+    (targetTabId: string) => {
+      const targetTab = tabsRef.current.find((t) => t.id === targetTabId)
+      if (!targetTab) return
+      const requestId = createWorkerRequest(`tree:${targetTabId}`)
+      parserWorkerRef.current?.postMessage({
+        type: 'COLLAPSE_ALL',
+        payload: { tabId: targetTab.id, isFiltered: targetTab.isFiltered, requestId },
+      })
+    },
+    [createWorkerRequest]
+  )
+
+  const handleExpandAllForTab = useCallback(
+    (targetTabId: string) => {
+      handleExpandLevelForTab(targetTabId, 12)
+    },
+    [handleExpandLevelForTab]
+  )
+
+  const handleJumpToPathForTab = useCallback(
+    (targetTabId: string, path: string) => {
+      const targetTab = tabsRef.current.find((t) => t.id === targetTabId)
+      if (!targetTab) return
+      setTabs((prev) => prev.map((t) => (t.id === targetTabId ? { ...t, viewMode: 'tree' } : t)))
+      const requestId = createWorkerRequest(`tree:${targetTabId}`)
+      parserWorkerRef.current?.postMessage({
+        type: 'REVEAL_PATH',
+        payload: { tabId: targetTabId, path, isFiltered: targetTab.isFiltered, requestId },
+      })
+    },
+    [createWorkerRequest]
+  )
 
   // JSONPath Execute
-  const handleExecuteJsonPathForTab = useCallback((targetTabId: string, pathQuery: string) => {
-    const requestId = createWorkerRequest(`jsonpath:${targetTabId}`)
-    createWorkerRequest(`search:${targetTabId}`)
-    setTabs((prev) =>
-      prev.map((t) =>
-        t.id === targetTabId
-          ? { ...t, isLoading: true, jsonPathQuery: pathQuery, searchQuery: '', searchMatchCount: 0, searchMatchIndex: 0, error: undefined }
-          : t
+  const handleExecuteJsonPathForTab = useCallback(
+    (targetTabId: string, pathQuery: string) => {
+      const requestId = createWorkerRequest(`jsonpath:${targetTabId}`)
+      createWorkerRequest(`search:${targetTabId}`)
+      setTabs((prev) =>
+        prev.map((t) =>
+          t.id === targetTabId
+            ? {
+                ...t,
+                isLoading: true,
+                jsonPathQuery: pathQuery,
+                searchQuery: '',
+                searchMatchCount: 0,
+                searchVisibleMatchCount: 0,
+                searchMatchIndex: 0,
+                error: undefined,
+                parseErrorDetail: undefined,
+              }
+            : t
+        )
       )
-    )
-    parserWorkerRef.current?.postMessage({
-      type: 'EXECUTE_JSONPATH',
-      payload: {
-        tabId: targetTabId,
-        path: pathQuery,
-        requestId,
-      },
-    })
-  }, [createWorkerRequest])
+      parserWorkerRef.current?.postMessage({
+        type: 'EXECUTE_JSONPATH',
+        payload: { tabId: targetTabId, path: pathQuery, requestId },
+      })
+    },
+    [createWorkerRequest]
+  )
 
-  // Table array selection
-  const handleSelectTableArrayKeyForTab = useCallback((targetTabId: string, arrayKey: string) => {
-    const targetTab = tabs.find((t) => t.id === targetTabId)
-    if (!targetTab) return
-    const requestId = createWorkerRequest(`table:${targetTabId}`)
-    parserWorkerRef.current?.postMessage({
-      type: 'GET_TABLE_SLICE',
-      payload: {
-        tabId: targetTab.id,
-        arrayKey,
-        isFiltered: targetTab.isFiltered,
-        requestId,
-      },
-    })
-  }, [tabs, createWorkerRequest])
+  // Table array / pagination selection
+  const requestTableSliceForTab = useCallback(
+    (targetTabId: string, arrayKey: string, page = 0, pageSize?: number) => {
+      const targetTab = tabsRef.current.find((t) => t.id === targetTabId)
+      if (!targetTab) return
+      const requestId = createWorkerRequest(`table:${targetTabId}`)
+      parserWorkerRef.current?.postMessage({
+        type: 'GET_TABLE_SLICE',
+        payload: {
+          tabId: targetTab.id,
+          arrayKey,
+          isFiltered: targetTab.isFiltered,
+          page,
+          pageSize: pageSize ?? targetTab.tablePageSize ?? DEFAULT_TABLE_PAGE_SIZE,
+          requestId,
+        },
+      })
+    },
+    [createWorkerRequest]
+  )
+
+  const handleOpenArrayInTableForTab = useCallback(
+    (targetTabId: string, arrayPath: string) => {
+      const targetTab = tabsRef.current.find((t) => t.id === targetTabId)
+      if (!targetTab) return
+      setTabs((prev) =>
+        prev.map((t) => {
+          if (t.id !== targetTabId) return t
+          const hasCandidate = t.candidateArrays.some((c) => c.path === arrayPath)
+          const nextCandidates = hasCandidate
+            ? t.candidateArrays
+            : [
+                {
+                  key: arrayPath,
+                  path: arrayPath,
+                  label: `${arrayPath.replace(/^\$\./, '')}`,
+                  count: 0,
+                },
+                ...t.candidateArrays,
+              ]
+          return {
+            ...t,
+            viewMode: 'table',
+            tableArrayKey: arrayPath,
+            tablePage: 0,
+            candidateArrays: nextCandidates,
+          }
+        })
+      )
+      requestTableSliceForTab(targetTabId, arrayPath, 0)
+    },
+    [requestTableSliceForTab]
+  )
 
   // Editor content changed
   const handleEditorChangeForTab = useCallback((targetTabId: string, newText: string) => {
     setTabs((prev) =>
       prev.map((t) =>
-        t.id === targetTabId ? { ...t, rawText: newText, isDirty: true } : t
+        t.id === targetTabId ? { ...t, rawText: newText, fileSize: newText.length, isDirty: true } : t
       )
     )
   }, [])
 
   // Sync editor changes back to tree on view switch
-  const handleChangeViewModeForTab = useCallback((targetTabId: string, mode: ViewMode) => {
-    const targetTab = tabs.find((t) => t.id === targetTabId)
+  const handleChangeViewModeForTab = useCallback(
+    (targetTabId: string, mode: ViewMode) => {
+      const targetTab = tabsRef.current.find((t) => t.id === targetTabId)
+      if (!targetTab) return
+
+      if (targetTab.viewMode === 'editor' && mode !== 'editor' && targetTab.isDirty && !targetTab.isLargeFile) {
+        parseTabContent(targetTab.id, targetTab.rawText, targetTab.isJsonL, targetTab.rawText.length, true)
+      }
+
+      setTabs((prev) => prev.map((t) => (t.id === targetTabId ? { ...t, viewMode: mode } : t)))
+    },
+    [parseTabContent]
+  )
+
+  // Error Recovery: Smart Repair / Switch to JSONL / Jump to Editor Error Line
+  const handleRepairJsonForTab = useCallback(
+    (targetTabId: string) => {
+      const targetTab = tabsRef.current.find((t) => t.id === targetTabId)
+      if (!targetTab || targetTab.isLargeFile) return
+      const res = repairJsonString(targetTab.rawText, 2)
+      if (res.success && res.repaired !== undefined) {
+        setTabs((prev) =>
+          prev.map((t) => (t.id === targetTabId ? { ...t, rawText: res.repaired!, isDirty: true } : t))
+        )
+        parseTabContent(targetTabId, res.repaired, false, res.repaired.length, true)
+        addToast('success', `智能修复成功：${res.changes.join('、')}`)
+      } else {
+        addToast('error', res.error || '自动修复失败，请前往代码视图手动检查')
+      }
+    },
+    [parseTabContent, addToast]
+  )
+
+  const handleToggleJsonLModeForTab = useCallback(
+    (targetTabId: string, forceJsonL?: boolean) => {
+      const targetTab = tabsRef.current.find((t) => t.id === targetTabId)
+      if (!targetTab || targetTab.isLargeFile) return
+      const nextJsonL = forceJsonL ?? !targetTab.isJsonL
+      parseTabContent(targetTabId, targetTab.rawText, nextJsonL, targetTab.rawText.length, Boolean(targetTab.isDirty))
+      addToast('info', `已切换为 ${nextJsonL ? 'JSONL (逐行)' : '标准 JSON'} 解析模式`)
+    },
+    [parseTabContent, addToast]
+  )
+
+  const handleJumpToErrorInEditorForTab = useCallback((targetTabId: string) => {
+    const targetTab = tabsRef.current.find((t) => t.id === targetTabId)
     if (!targetTab) return
-
-    if (targetTab.viewMode === 'editor' && mode !== 'editor' && targetTab.isDirty) {
-      parseTabContent(targetTab.id, targetTab.rawText, targetTab.isJsonL)
-    }
-
-    setTabs((prev) =>
-      prev.map((t) => (t.id === targetTabId ? { ...t, viewMode: mode } : t))
-    )
-  }, [tabs, parseTabContent])
-
-  // Search & Filter Callbacks
-  const requestSearchForTab = useCallback((targetTabId: string, query: string, options: SearchOptions) => {
-    const requestId = createWorkerRequest(`search:${targetTabId}`)
-    parserWorkerRef.current?.postMessage({
-      type: 'SEARCH',
-      payload: {
-        tabId: targetTabId,
-        query,
-        options,
-        requestId,
-      },
-    })
-  }, [createWorkerRequest])
-
-  const handleSearchChangeForTab = useCallback((targetTabId: string, q: string) => {
-    const targetTab = tabs.find((t) => t.id === targetTabId)
-    createWorkerRequest(`jsonpath:${targetTabId}`)
+    const line = targetTab.parseErrorDetail?.line ?? 1
+    const column = targetTab.parseErrorDetail?.column ?? 1
     setTabs((prev) =>
       prev.map((t) =>
         t.id === targetTabId
-          ? { ...t, searchQuery: q, searchMatchCount: q.trim() ? t.searchMatchCount : 0, searchMatchIndex: 0, isFiltered: false, jsonPathQuery: '' }
+          ? { ...t, viewMode: 'editor', editorCursorTarget: { line, column, nonce: Date.now() } }
           : t
       )
     )
-    if (targetTab) requestSearchForTab(targetTabId, q, targetTab.searchOptions)
-  }, [tabs, requestSearchForTab])
+  }, [])
 
-  const handleSearchOptionsChangeForTab = useCallback((targetTabId: string, opts: SearchOptions) => {
-    const targetTab = tabs.find((t) => t.id === targetTabId)
-    createWorkerRequest(`jsonpath:${targetTabId}`)
-    setTabs((prev) =>
-      prev.map((t) => (t.id === targetTabId ? { ...t, searchOptions: opts, isFiltered: false, jsonPathQuery: '' } : t))
-    )
-    if (targetTab) requestSearchForTab(targetTabId, targetTab.searchQuery, opts)
-  }, [tabs, requestSearchForTab, createWorkerRequest])
+  // Search & Filter Callbacks (preserves active JSONPath filter!)
+  const requestSearchForTab = useCallback(
+    (targetTabId: string, query: string, options: SearchOptions) => {
+      const targetTab = tabsRef.current.find((t) => t.id === targetTabId)
+      const requestId = createWorkerRequest(`search:${targetTabId}`)
+      parserWorkerRef.current?.postMessage({
+        type: 'SEARCH',
+        payload: {
+          tabId: targetTabId,
+          query,
+          options,
+          isFiltered: Boolean(targetTab?.isFiltered),
+          requestId,
+        },
+      })
+    },
+    [createWorkerRequest]
+  )
+
+  const handleSearchChangeForTab = useCallback(
+    (targetTabId: string, q: string) => {
+      const targetTab = tabsRef.current.find((t) => t.id === targetTabId)
+      setTabs((prev) =>
+        prev.map((t) =>
+          t.id === targetTabId
+            ? {
+                ...t,
+                searchQuery: q,
+                searchMatchCount: q.trim() ? t.searchMatchCount : 0,
+                searchVisibleMatchCount: q.trim() ? t.searchVisibleMatchCount : 0,
+                searchMatchIndex: 0,
+              }
+            : t
+        )
+      )
+      if (targetTab) requestSearchForTab(targetTabId, q, targetTab.searchOptions)
+    },
+    [requestSearchForTab]
+  )
+
+  const handleSearchOptionsChangeForTab = useCallback(
+    (targetTabId: string, opts: SearchOptions) => {
+      const targetTab = tabsRef.current.find((t) => t.id === targetTabId)
+      setTabs((prev) => prev.map((t) => (t.id === targetTabId ? { ...t, searchOptions: opts } : t)))
+      if (targetTab) requestSearchForTab(targetTabId, targetTab.searchQuery, opts)
+    },
+    [requestSearchForTab]
+  )
 
   const moveSearchMatchForTab = useCallback((targetTabId: string, direction: 1 | -1) => {
     setTabs((prev) =>
@@ -645,172 +1215,102 @@ export function App() {
     )
   }, [])
 
-  const handleNextSearchMatchForTab = useCallback((targetTabId: string) => {
-    moveSearchMatchForTab(targetTabId, 1)
-  }, [moveSearchMatchForTab])
-
-  const handlePrevSearchMatchForTab = useCallback((targetTabId: string) => {
-    moveSearchMatchForTab(targetTabId, -1)
-  }, [moveSearchMatchForTab])
-
   const handleJsonPathChangeForTab = useCallback((targetTabId: string, p: string) => {
-    setTabs((prev) =>
-      prev.map((t) => (t.id === targetTabId ? { ...t, jsonPathQuery: p } : t))
-    )
+    setTabs((prev) => prev.map((t) => (t.id === targetTabId ? { ...t, jsonPathQuery: p } : t)))
   }, [])
 
-  const handleResetJsonPathForTab = useCallback((targetTabId: string) => {
-    handleExecuteJsonPathForTab(targetTabId, '')
-  }, [handleExecuteJsonPathForTab])
+  const handleResetJsonPathForTab = useCallback(
+    (targetTabId: string) => {
+      handleExecuteJsonPathForTab(targetTabId, '')
+    },
+    [handleExecuteJsonPathForTab]
+  )
 
-  // Keep latest tabs accessible in async file-open callbacks without tearing down IPC listeners
-  const tabsRef = useRef<TabItem[]>(tabs)
-  tabsRef.current = tabs
-  const openingFilePathsRef = useRef<Set<string>>(new Set())
-
-  // Open a file from file path (Double click in Finder / OS file association / Drop)
-  const openFileFromPath = useCallback(async (filePath: string) => {
-    if (!filePath) return
-    const existingBeforeRead = tabsRef.current.find((tab) => tab.filePath === filePath)
-    if (existingBeforeRead) {
-      setActiveTabId(existingBeforeRead.id)
+  const handleFocusSearch = useCallback(() => {
+    const current = tabsRef.current.find((t) => t.id === activeTabIdRef.current)
+    if (!current || current.isLargeFile) return
+    if (current.viewMode === 'stats') {
+      handleChangeViewModeForTab(current.id, 'tree')
+      setTimeout(() => searchBarRef.current?.focus(), 30)
       return
     }
-    if (openingFilePathsRef.current.has(filePath)) {
-      return
+    if (current.viewMode === 'tree' || current.viewMode === 'table') {
+      searchBarRef.current?.focus()
     }
+  }, [handleChangeViewModeForTab])
 
-    openingFilePathsRef.current.add(filePath)
-    try {
-      const fileData = await readFileFromPath(filePath)
-      const existingTab = tabsRef.current.find((tab) => tab.filePath === filePath)
-      if (existingTab) {
-        setActiveTabId(existingTab.id)
-        return
-      }
-
-      const newTabId = createTabId()
-      const newTab: TabItem = {
-        id: newTabId,
-        title: fileData.fileName,
-        filePath: fileData.filePath,
-        fileSize: fileData.size,
-        rawText: fileData.content,
-        flatNodes: [],
-        candidateArrays: [],
-        tableRows: [],
-        tableColumns: [],
-        isJsonL: fileData.isJsonL,
-        isLargeFile: fileData.isLargeFile,
-        largeSource: fileData.largeSource,
-        viewMode: 'tree',
-        searchQuery: '',
-        searchOptions: {
-          caseSensitive: false,
-          isRegex: false,
-          searchKeys: true,
-          searchValues: true,
-        },
-        jsonPathQuery: '',
-        isFiltered: false,
-        stats: {
-          fileSize: fileData.size,
-          totalNodes: 0,
-          totalKeys: 0,
-          maxDepth: 0,
-          arrayCount: 0,
-          objectCount: 0,
-          stringCount: 0,
-          numberCount: 0,
-          booleanCount: 0,
-          nullCount: 0,
-          typeDistribution: {},
-          topLevelKeys: [],
-          parseTimeMs: 0,
-        },
-        isLoading: !fileData.isLargeFile,
-        parseProgress: fileData.isLargeFile ? 100 : 15,
-        loadingMessage: fileData.isLargeFile ? '按需模式已就绪' : '正在解析...',
-      }
-
-      setTabs((prev) => {
-        if (prev.some((tab) => tab.filePath === fileData.filePath)) {
-          return prev
-        }
-        if (prev.length === 0 || (prev.length === 1 && prev[0].title === 'welcome.json')) {
-          return [newTab]
-        }
-        return [...prev, newTab]
-      })
-      setActiveTabId(newTabId)
-      if (!fileData.isLargeFile) {
-        parseTabContent(newTabId, fileData.content, fileData.isJsonL, fileData.size)
-      }
-    } catch (err) {
-      console.error('Failed to open file from path:', err)
-    } finally {
-      openingFilePathsRef.current.delete(filePath)
-    }
-  }, [parseTabContent])
-
-  // Stable refs for menu actions
+  // Stable refs for Electron menu listeners
   const menuActionsRef = useRef({
     handleNewTab,
+    handleCloseTab,
+    handleSaveTab,
+    handleQuickPasteJson,
+    handleOpenExportModal,
+    handleFocusSearch,
     handleChangeViewModeForTab,
     openFileFromPath,
-    setIsAboutModalOpen,
-    setIsExportModalOpen,
-    setIsSampleModalOpen,
     activeTabId,
   })
 
   useEffect(() => {
     menuActionsRef.current = {
       handleNewTab,
+      handleCloseTab,
+      handleSaveTab,
+      handleQuickPasteJson,
+      handleOpenExportModal,
+      handleFocusSearch,
       handleChangeViewModeForTab,
       openFileFromPath,
-      setIsAboutModalOpen,
-      setIsExportModalOpen,
-      setIsSampleModalOpen,
       activeTabId,
     }
   })
 
-  // Electron Menu Listeners & Ready Handshake (Registered once on mount)
+  // Electron Menu Listeners & Ready Handshake
   useEffect(() => {
     if (!window.electronAPI) return
 
-    // 1. Listen for "About" menu click
     const cleanupAbout = window.electronAPI.onOpenAbout
-      ? window.electronAPI.onOpenAbout(() => {
-          setIsAboutModalOpen(true)
-        })
-      : window.electronAPI.onMenuAction('app:open-about', () => {
-          setIsAboutModalOpen(true)
-        })
+      ? window.electronAPI.onOpenAbout(() => setIsAboutModalOpen(true))
+      : window.electronAPI.onMenuAction('app:open-about', () => setIsAboutModalOpen(true))
 
-    // 2. Listen for OS double click / Open with while app is running
     const cleanupDrop = window.electronAPI.onFileDrop((filePath) => {
-      menuActionsRef.current.openFileFromPath(filePath)
+      void menuActionsRef.current.openFileFromPath(filePath)
     })
 
-    // 3. Handshake with main process: signal that React is ready and flush startup files
     if (window.electronAPI.signalRendererReady) {
-      window.electronAPI.signalRendererReady().then((launchFiles) => {
-        if (launchFiles && launchFiles.length > 0) {
-          for (const f of launchFiles) {
-            menuActionsRef.current.openFileFromPath(f)
+      window.electronAPI
+        .signalRendererReady()
+        .then((launchFiles) => {
+          if (launchFiles && launchFiles.length > 0) {
+            for (const f of launchFiles) {
+              void menuActionsRef.current.openFileFromPath(f)
+            }
           }
-        }
-      }).catch(() => {})
+        })
+        .catch(() => {})
     }
 
-    // 4. Other menu actions
     const cleanupNewTab = window.electronAPI.onMenuAction('app:new-tab', () => {
       menuActionsRef.current.handleNewTab()
     })
+    const cleanupCloseTab = window.electronAPI.onMenuAction('app:close-tab', () => {
+      menuActionsRef.current.handleCloseTab(menuActionsRef.current.activeTabId)
+    })
+    const cleanupSave = window.electronAPI.onMenuAction('app:save-file', () => {
+      void menuActionsRef.current.handleSaveTab(menuActionsRef.current.activeTabId, false)
+    })
+    const cleanupSaveAs = window.electronAPI.onMenuAction('app:save-file-as', () => {
+      void menuActionsRef.current.handleSaveTab(menuActionsRef.current.activeTabId, true)
+    })
+    const cleanupPaste = window.electronAPI.onMenuAction('app:paste-json', () => {
+      void menuActionsRef.current.handleQuickPasteJson()
+    })
+    const cleanupFind = window.electronAPI.onMenuAction('app:focus-search', () => {
+      menuActionsRef.current.handleFocusSearch()
+    })
     const cleanupExport = window.electronAPI.onMenuAction('app:export', () => {
-      setIsExportModalOpen(true)
+      menuActionsRef.current.handleOpenExportModal()
     })
     const cleanupSample = window.electronAPI.onMenuAction('app:sample-data', () => {
       setIsSampleModalOpen(true)
@@ -823,187 +1323,175 @@ export function App() {
       cleanupAbout?.()
       cleanupDrop?.()
       cleanupNewTab?.()
+      cleanupCloseTab?.()
+      cleanupSave?.()
+      cleanupSaveAs?.()
+      cleanupPaste?.()
+      cleanupFind?.()
       cleanupExport?.()
       cleanupSample?.()
       cleanupSwitchView?.()
     }
   }, [])
 
-  // Handle Drag & Drop in Web View
+  // Drag & Drop with Visual Overlay + Multi-File + Electron Path Preservation
   useEffect(() => {
+    const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types || []).includes('Files')
+
+    const handleDragEnter = (e: DragEvent) => {
+      if (!hasFiles(e)) return
+      e.preventDefault()
+      dragDepthRef.current += 1
+      setIsDraggingFile(true)
+    }
+
     const handleDragOver = (e: DragEvent) => {
+      if (!hasFiles(e)) return
       e.preventDefault()
       e.stopPropagation()
+    }
+
+    const handleDragLeave = (e: DragEvent) => {
+      if (!hasFiles(e)) return
+      e.preventDefault()
+      dragDepthRef.current = Math.max(0, dragDepthRef.current - 1)
+      if (dragDepthRef.current === 0) {
+        setIsDraggingFile(false)
+      }
     }
 
     const handleDrop = async (e: DragEvent) => {
       e.preventDefault()
       e.stopPropagation()
+      dragDepthRef.current = 0
+      setIsDraggingFile(false)
 
-      if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
-        const file = e.dataTransfer.files[0]
-        const isJsonL = isJsonLinesFile(file.name)
-        if (isLargeFileSize(file.size)) {
-          const newTabId = createTabId()
-          const newTab: TabItem = {
-            id: newTabId,
-            title: file.name,
-            fileSize: file.size,
-            rawText: '',
-            flatNodes: [],
-            candidateArrays: [],
-            tableRows: [],
-            tableColumns: [],
-            isJsonL,
-            isLargeFile: true,
-            largeSource: { file, fileSize: file.size, isJsonL },
-            viewMode: 'tree',
-            searchQuery: '',
-            searchOptions: {
-              caseSensitive: false,
-              isRegex: false,
-              searchKeys: true,
-              searchValues: true,
-            },
-            jsonPathQuery: '',
-            isFiltered: false,
-            stats: {
-              fileSize: file.size,
-              totalNodes: 0,
-              totalKeys: 0,
-              maxDepth: 0,
-              arrayCount: 0,
-              objectCount: 0,
-              stringCount: 0,
-              numberCount: 0,
-              booleanCount: 0,
-              nullCount: 0,
-              typeDistribution: {},
-              topLevelKeys: [],
-              parseTimeMs: 0,
-            },
-            isLoading: false,
-            parseProgress: 100,
-            loadingMessage: '按需模式已就绪',
-          }
-          setTabs((prev) => [...prev, newTab])
-          setActiveTabId(newTabId)
-          return
+      const files = Array.from(e.dataTransfer?.files || [])
+      if (files.length === 0) return
+
+      for (const file of files) {
+        // In Electron 32+, use webUtils.getPathForFile to preserve native disk path & large-file reader!
+        const nativePath = window.electronAPI?.getPathForFile?.(file)
+        if (nativePath) {
+          await openFileFromPath(nativePath)
+          continue
         }
-        const reader = new FileReader()
-        reader.onload = (event) => {
-          const content = event.target?.result as string
-          const newTabId = createTabId()
-          const newTab: TabItem = {
-            id: newTabId,
-            title: file.name,
-            fileSize: file.size,
-            rawText: content,
-            flatNodes: [],
-            candidateArrays: [],
-            tableRows: [],
-            tableColumns: [],
-            isJsonL,
-            isLargeFile: false,
-            viewMode: 'tree',
-            searchQuery: '',
-            searchOptions: {
-              caseSensitive: false,
-              isRegex: false,
-              searchKeys: true,
-              searchValues: true,
-            },
-            jsonPathQuery: '',
-            isFiltered: false,
-            stats: {
-              fileSize: file.size,
-              totalNodes: 0,
-              totalKeys: 0,
-              maxDepth: 0,
-              arrayCount: 0,
-              objectCount: 0,
-              stringCount: 0,
-              numberCount: 0,
-              booleanCount: 0,
-              nullCount: 0,
-              typeDistribution: {},
-              topLevelKeys: [],
-              parseTimeMs: 0,
-            },
-            isLoading: true,
-            parseProgress: 15,
-          }
-          setTabs((prev) => [...prev, newTab])
-          setActiveTabId(newTabId)
-          parseTabContent(newTabId, content, isJsonL, file.size)
+        try {
+          const data = await readBrowserFile(file)
+          mountOpenFileData(data)
+        } catch (err: any) {
+          addToast('error', `无法读取文件 ${file.name}: ${err?.message || '未知错误'}`)
         }
-        reader.readAsText(file)
       }
     }
 
+    window.addEventListener('dragenter', handleDragEnter)
     window.addEventListener('dragover', handleDragOver)
+    window.addEventListener('dragleave', handleDragLeave)
     window.addEventListener('drop', handleDrop)
 
     return () => {
+      window.removeEventListener('dragenter', handleDragEnter)
       window.removeEventListener('dragover', handleDragOver)
+      window.removeEventListener('dragleave', handleDragLeave)
       window.removeEventListener('drop', handleDrop)
     }
-  }, [parseTabContent])
+  }, [openFileFromPath, mountOpenFileData, addToast])
 
-  // Keyboard Shortcuts
+  // Global Keyboard Shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const isCmdOrCtrl = e.metaKey || e.ctrlKey
-      if (isCmdOrCtrl && e.key.toLowerCase() === 'o') {
+      if (!isCmdOrCtrl) return
+
+      const key = e.key.toLowerCase()
+      if (key === 'o') {
         e.preventDefault()
-        handleOpenFile()
-      } else if (isCmdOrCtrl && e.key.toLowerCase() === 't') {
+        void handleOpenFile()
+      } else if (key === 't') {
         e.preventDefault()
         handleNewTab()
-      } else if (isCmdOrCtrl && e.key.toLowerCase() === 'e') {
+      } else if (key === 's') {
         e.preventDefault()
-        setIsExportModalOpen(true)
-      } else if (isCmdOrCtrl && e.key.toLowerCase() === 'w') {
+        void handleSaveTab(activeTabIdRef.current, e.shiftKey)
+      } else if (key === 'v' && e.shiftKey) {
         e.preventDefault()
-        if (activeTab) handleCloseTab(activeTab.id)
-      } else if (isCmdOrCtrl && e.key === '1') {
+        void handleQuickPasteJson()
+      } else if (key === 'f') {
+        const current = tabsRef.current.find((t) => t.id === activeTabIdRef.current)
+        if (current && current.viewMode !== 'editor') {
+          e.preventDefault()
+          handleFocusSearch()
+        }
+      } else if (key === 'e') {
         e.preventDefault()
-        handleChangeViewModeForTab(activeTabId, 'tree')
-      } else if (isCmdOrCtrl && e.key === '2') {
+        handleOpenExportModal()
+      } else if (key === 'w') {
         e.preventDefault()
-        handleChangeViewModeForTab(activeTabId, 'table')
-      } else if (isCmdOrCtrl && e.key === '3') {
+        handleCloseTab(activeTabIdRef.current)
+      } else if (key === '/') {
         e.preventDefault()
-        handleChangeViewModeForTab(activeTabId, 'editor')
-      } else if (isCmdOrCtrl && e.key === '4') {
+        setIsShortcutsModalOpen((v) => !v)
+      } else if (e.key === '1') {
         e.preventDefault()
-        handleChangeViewModeForTab(activeTabId, 'stats')
+        handleChangeViewModeForTab(activeTabIdRef.current, 'tree')
+      } else if (e.key === '2') {
+        e.preventDefault()
+        handleChangeViewModeForTab(activeTabIdRef.current, 'table')
+      } else if (e.key === '3') {
+        e.preventDefault()
+        handleChangeViewModeForTab(activeTabIdRef.current, 'editor')
+      } else if (e.key === '4') {
+        e.preventDefault()
+        handleChangeViewModeForTab(activeTabIdRef.current, 'stats')
       }
     }
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [activeTab, handleCloseTab, handleOpenFile, handleNewTab, handleChangeViewModeForTab, activeTabId])
+  }, [
+    handleCloseTab,
+    handleOpenFile,
+    handleNewTab,
+    handleSaveTab,
+    handleQuickPasteJson,
+    handleFocusSearch,
+    handleOpenExportModal,
+    handleChangeViewModeForTab,
+  ])
 
   return (
-    <div className="flex flex-col h-screen w-screen bg-white dark:bg-[#18181b] text-gray-900 dark:text-gray-200 overflow-hidden font-sans transition-colors">
+    <div className="flex flex-col h-screen w-screen bg-white dark:bg-[#18181b] text-gray-900 dark:text-gray-200 overflow-hidden font-sans transition-colors relative">
       {/* Top Header & Tabs */}
       <Header
         tabs={tabs}
         activeTabId={activeTabId}
+        recentFiles={recentFiles}
         theme={theme}
         accent={accent}
         onSelectTab={setActiveTabId}
         onCloseTab={handleCloseTab}
+        onCloseOtherTabs={handleCloseOtherTabs}
+        onCloseRightTabs={handleCloseRightTabs}
+        onDuplicateTab={handleDuplicateTab}
+        onReloadTab={(id) => void handleReloadTab(id)}
+        onRevealTabInFolder={(fp) => void window.electronAPI?.showItemInFolder(fp)}
+        onCopyFilePath={(fp) => {
+          void copyTextToClipboard(fp).then(() => addToast('success', '已复制文件路径'))
+        }}
         onNewTab={handleNewTab}
-        onOpenFile={handleOpenFile}
+        onOpenFile={() => void handleOpenFile()}
+        onOpenRecentFile={(fp) => void openFileFromPath(fp)}
+        onClearRecentFiles={() => setRecentFiles(clearRecentFiles())}
+        onQuickPasteJson={() => void handleQuickPasteJson()}
+        onOpenImportModal={(mode) => setImportModalState({ open: true, mode })}
         onOpenSampleModal={() => setIsSampleModalOpen(true)}
-        onOpenExportModal={() => setIsExportModalOpen(true)}
-        onOpenAbout={() => setIsAboutModalOpen(true)}
+        onOpenExportModal={handleOpenExportModal}
+        onSaveActiveTab={() => void handleSaveTab(activeTabId, false)}
         onChangeViewMode={(mode) => handleChangeViewModeForTab(activeTabId, mode)}
-        onToggleTheme={toggleTheme}
         onSetTheme={setTheme}
         onSetAccent={setAccent}
+        onOpenAbout={() => setIsAboutModalOpen(true)}
       />
 
       {/* Main Viewport Content Area */}
@@ -1012,84 +1500,153 @@ export function App() {
           <JsonPane
             tab={activeTab}
             theme={resolvedTheme}
+            searchBarRef={searchBarRef}
+            focusNodePath={focusNodePathByTab[activeTab.id]}
             onToggleNode={(node) => handleToggleNodeForTab(activeTab.id, node)}
             onExpandLevel={(lvl) => handleExpandLevelForTab(activeTab.id, lvl)}
+            onExpandSubtree={(path) => handleExpandSubtreeForTab(activeTab.id, path)}
+            onCollapseSubtree={(path) => handleCollapseSubtreeForTab(activeTab.id, path)}
             onCollapseAll={() => handleCollapseAllForTab(activeTab.id)}
             onExpandAll={() => handleExpandAllForTab(activeTab.id)}
             onSearchChange={(q) => handleSearchChangeForTab(activeTab.id, q)}
             onSearchOptionsChange={(opts) => handleSearchOptionsChangeForTab(activeTab.id, opts)}
-            onNextSearchMatch={() => handleNextSearchMatchForTab(activeTab.id)}
-            onPrevSearchMatch={() => handlePrevSearchMatchForTab(activeTab.id)}
+            onNextSearchMatch={() => moveSearchMatchForTab(activeTab.id, 1)}
+            onPrevSearchMatch={() => moveSearchMatchForTab(activeTab.id, -1)}
             onJsonPathChange={(p) => handleJsonPathChangeForTab(activeTab.id, p)}
             onExecuteJsonPath={(p) => handleExecuteJsonPathForTab(activeTab.id, p)}
             onResetJsonPath={() => handleResetJsonPathForTab(activeTab.id)}
             onFilterPath={(path) => handleExecuteJsonPathForTab(activeTab.id, path)}
+            onOpenArrayInTable={(path) => handleOpenArrayInTableForTab(activeTab.id, path)}
+            onJumpToPath={(path) => handleJumpToPathForTab(activeTab.id, path)}
+            onOpenInNewTab={(jsonText, title) => openInNewTab(jsonText, title, false)}
             onCopyNodeJson={(node, mode) => requestNodeJson(activeTab.id, node, mode)}
             onEditorChange={(text) => handleEditorChangeForTab(activeTab.id, text)}
-            onFormat={() => parseTabContent(activeTab.id, activeTab.rawText, activeTab.isJsonL)}
-            onSelectTableArrayKey={(key) => handleSelectTableArrayKeyForTab(activeTab.id, key)}
+            onApplyEditor={() => {
+              parseTabContent(activeTab.id, activeTab.rawText, activeTab.isJsonL, activeTab.rawText.length, true)
+              addToast('success', '已重新解析并同步所有视图')
+            }}
+            onSave={() => void handleSaveTab(activeTab.id, false)}
+            onRepairJson={() => handleRepairJsonForTab(activeTab.id)}
+            onSwitchToJsonL={() => handleToggleJsonLModeForTab(activeTab.id, true)}
+            onJumpToErrorInEditor={() => handleJumpToErrorInEditorForTab(activeTab.id)}
+            onDismissError={() =>
+              setTabs((prev) =>
+                prev.map((t) =>
+                  t.id === activeTab.id ? { ...t, error: undefined, parseErrorDetail: undefined } : t
+                )
+              )
+            }
+            onSwitchViewMode={(mode) => handleChangeViewModeForTab(activeTab.id, mode)}
+            onSelectTableArrayKey={(key) => requestTableSliceForTab(activeTab.id, key, 0)}
+            onTablePageChange={(page) =>
+              requestTableSliceForTab(activeTab.id, activeTab.tableArrayKey, page, activeTab.tablePageSize)
+            }
+            onTablePageSizeChange={(pageSize) =>
+              requestTableSliceForTab(activeTab.id, activeTab.tableArrayKey, 0, pageSize)
+            }
+            onExportFullTable={(format, cols, flatten) =>
+              requestExportFullTable(activeTab.id, format, cols, flatten)
+            }
+            onGenerateSchema={(lang) => requestSchemaCode(activeTab.id, lang)}
+            onNotify={(type, text) => addToast(type, text)}
           />
         )}
       </main>
 
-      {/* Official Bottom Status Bar */}
+      {/* Bottom Status Bar */}
       <StatusBar
         activeTab={activeTab}
+        onToggleJsonLMode={
+          activeTab && !activeTab.isLargeFile
+            ? () => handleToggleJsonLModeForTab(activeTab.id)
+            : undefined
+        }
+        onOpenShortcuts={() => setIsShortcutsModalOpen(true)}
         onOpenAbout={() => setIsAboutModalOpen(true)}
       />
 
+      {/* Visual Drag & Drop Overlay */}
+      {isDraggingFile && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center pointer-events-none p-8">
+          <div
+            className="flex flex-col items-center justify-center px-12 py-10 rounded-3xl border-2 border-dashed bg-white/95 dark:bg-[#1e1e24]/95 shadow-2xl space-y-3"
+            style={{ borderColor: 'var(--accent-primary)' }}
+          >
+            <div
+              className="p-4 rounded-2xl"
+              style={{ backgroundColor: 'var(--accent-subtle)', color: 'var(--accent-primary)' }}
+            >
+              <Upload className="w-10 h-10" />
+            </div>
+            <h3 className="text-base font-bold text-gray-900 dark:text-white">释放鼠标即可打开 JSON / JSONL 文件</h3>
+            <p className="text-xs text-gray-500 dark:text-gray-400">支持同时拖入多个文件及 1GB+ 超大文件按需读取</p>
+          </div>
+        </div>
+      )}
+
+      {/* In-App Toast Notification Stack */}
+      {toasts.length > 0 && (
+        <div className="fixed bottom-9 right-4 z-50 flex flex-col items-end space-y-2 pointer-events-none">
+          {toasts.map((toast) => (
+            <div
+              key={toast.id}
+              className={`pointer-events-auto flex items-center space-x-2 px-3.5 py-2 rounded-xl text-xs shadow-xl border backdrop-blur-md max-w-sm ${
+                toast.type === 'error'
+                  ? 'bg-rose-50/95 dark:bg-rose-950/95 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
+                  : toast.type === 'warning'
+                  ? 'bg-amber-50/95 dark:bg-amber-950/95 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200'
+                  : toast.type === 'info'
+                  ? 'bg-sky-50/95 dark:bg-sky-950/95 border-sky-200 dark:border-sky-800 text-sky-800 dark:text-sky-200'
+                  : 'bg-emerald-50/95 dark:bg-emerald-950/95 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+              }`}
+            >
+              {toast.type === 'error' && <AlertCircle className="w-4 h-4 flex-shrink-0" />}
+              {toast.type === 'warning' && <AlertTriangle className="w-4 h-4 flex-shrink-0" />}
+              {toast.type === 'info' && <Info className="w-4 h-4 flex-shrink-0" />}
+              {toast.type === 'success' && <CheckCircle2 className="w-4 h-4 flex-shrink-0" />}
+              <span className="leading-snug">{toast.text}</span>
+              {toast.actionLabel && toast.onAction && (
+                <button
+                  onClick={() => {
+                    toast.onAction?.()
+                    dismissToast(toast.id)
+                  }}
+                  className="underline font-semibold ml-1 flex-shrink-0"
+                >
+                  {toast.actionLabel}
+                </button>
+              )}
+              <button
+                onClick={() => dismissToast(toast.id)}
+                className="p-0.5 opacity-60 hover:opacity-100 flex-shrink-0"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* Modals */}
-      <AboutModal
-        isOpen={isAboutModalOpen}
-        onClose={() => setIsAboutModalOpen(false)}
+      <AboutModal isOpen={isAboutModalOpen} onClose={() => setIsAboutModalOpen(false)} />
+
+      <ShortcutsModal isOpen={isShortcutsModalOpen} onClose={() => setIsShortcutsModalOpen(false)} />
+
+      <ImportModal
+        isOpen={importModalState.open}
+        initialMode={importModalState.mode}
+        onClose={() => setImportModalState((s) => ({ ...s, open: false }))}
+        onImportContent={(content, title, isJsonL) => {
+          openInNewTab(content, title, Boolean(isJsonL))
+          addToast('success', `已导入 ${title}`)
+        }}
       />
 
       <GenerateSampleModal
         isOpen={isSampleModalOpen}
         onClose={() => setIsSampleModalOpen(false)}
         onSelectSample={(jsonText, title, isJsonL) => {
-          const newTabId = createTabId()
-          const newTab: TabItem = {
-            id: newTabId,
-            title,
-            fileSize: jsonText.length,
-            rawText: jsonText,
-            flatNodes: [],
-            candidateArrays: [],
-            tableRows: [],
-            tableColumns: [],
-            isJsonL: !!isJsonL,
-            viewMode: 'tree',
-            searchQuery: '',
-            searchOptions: {
-              caseSensitive: false,
-              isRegex: false,
-              searchKeys: true,
-              searchValues: true,
-            },
-            jsonPathQuery: '',
-            isFiltered: false,
-            stats: {
-              fileSize: jsonText.length,
-              totalNodes: 0,
-              totalKeys: 0,
-              maxDepth: 0,
-              arrayCount: 0,
-              objectCount: 0,
-              stringCount: 0,
-              numberCount: 0,
-              booleanCount: 0,
-              nullCount: 0,
-              typeDistribution: {},
-              topLevelKeys: [],
-              parseTimeMs: 0,
-            },
-            isLoading: true,
-            parseProgress: 15,
-          }
-          setTabs((prev) => [...prev, newTab])
-          setActiveTabId(newTabId)
-          parseTabContent(newTabId, jsonText, isJsonL, jsonText.length)
+          openInNewTab(jsonText, title, Boolean(isJsonL))
         }}
       />
 
@@ -1097,10 +1654,7 @@ export function App() {
         <ExportModal
           isOpen={isExportModalOpen}
           onClose={() => setIsExportModalOpen(false)}
-          tabId={activeTab.id}
           rawText={activeTab.rawText}
-          parsedData={undefined}
-          filteredData={undefined}
           isFiltered={activeTab.isFiltered}
           isLargeFile={activeTab.isLargeFile}
           defaultFileName={activeTab.title}

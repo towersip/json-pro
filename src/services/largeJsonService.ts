@@ -3,11 +3,19 @@ import {
   LargeJsonInspectResult,
   LargeJsonRangeReader,
   LargeJsonRowsResult,
+  LargeJsonSearchResult,
   readJsonRows,
+  searchLargeJsonText,
 } from './largeJsonScanner'
 import { LargeFileSource, NodeCopyMode } from '../types'
 
-export type { LargeJsonInspectResult, LargeJsonNode, LargeJsonRowsResult } from './largeJsonScanner'
+export type {
+  LargeJsonInspectResult,
+  LargeJsonNode,
+  LargeJsonRowsResult,
+  LargeJsonSearchMatch,
+  LargeJsonSearchResult,
+} from './largeJsonScanner'
 
 export const LARGE_FILE_THRESHOLD = 250 * 1024 * 1024
 export const LARGE_TREE_PAGE_SIZE = 200
@@ -199,4 +207,20 @@ export async function saveLargeFile(source: LargeFileSource, defaultName: string
   document.body.removeChild(anchor)
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
   return true
+}
+
+export async function searchLargeJsonFile(
+  source: LargeFileSource,
+  query: string,
+  options: { caseSensitive?: boolean; isRegex?: boolean; maxMatches?: number } = {}
+): Promise<LargeJsonSearchResult> {
+  if (isElectronSource(source)) {
+    const result = await window.electronAPI!.searchLargeFile(source.filePath, query, options)
+    if (!result.success || !result.data) {
+      throw new Error(result.error || '大文件搜索失败')
+    }
+    return result.data
+  }
+
+  return searchLargeJsonText(createBrowserReader(getBrowserSource(source)), query, options)
 }

@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer } = require('electron')
+const { contextBridge, ipcRenderer, webUtils } = require('electron')
 
 export interface SystemInfo {
   platform: string
@@ -34,11 +34,19 @@ export interface ElectronAPI {
     rootPath?: string,
     rootKey?: string | number
   ) => Promise<{ success: boolean; data?: any; error?: string }>
+  searchLargeFile: (
+    filePath: string,
+    query: string,
+    options?: { caseSensitive?: boolean; isRegex?: boolean; maxMatches?: number }
+  ) => Promise<{ success: boolean; data?: any; error?: string }>
   saveFile: (filePath: string, content: string) => Promise<{ success: boolean; error?: string }>
   copyFile: (sourcePath: string, targetPath: string) => Promise<{ success: boolean; error?: string }>
   getFileStats: (filePath: string) => Promise<{ size: number; mtime: number } | null>
+  getPathForFile: (file: File) => string
   showItemInFolder: (filePath: string) => Promise<void>
+  openExternal: (url: string) => Promise<boolean>
   writeClipboardText: (text: string) => Promise<boolean>
+  readClipboardText: () => Promise<string>
   onFileDrop: (callback: (filePath: string) => void) => () => void
   onMenuAction: (channel: string, callback: (...args: any[]) => void) => () => void
   onOpenAbout: (callback: () => void) => () => void
@@ -62,11 +70,22 @@ const api: ElectronAPI = {
     ipcRenderer.invoke('file:inspectJsonNode', filePath, start, end, offset, limit, isJsonL, rootPath, rootKey),
   readJsonRows: (filePath, start, end, offset, limit, isJsonL, rootPath, rootKey) =>
     ipcRenderer.invoke('file:readJsonRows', filePath, start, end, offset, limit, isJsonL, rootPath, rootKey),
+  searchLargeFile: (filePath, query, options) =>
+    ipcRenderer.invoke('file:searchText', filePath, query, options),
   saveFile: (filePath, content) => ipcRenderer.invoke('file:save', filePath, content),
   copyFile: (sourcePath, targetPath) => ipcRenderer.invoke('file:copy', sourcePath, targetPath),
   getFileStats: (filePath) => ipcRenderer.invoke('file:stats', filePath),
+  getPathForFile: (file: File) => {
+    try {
+      return webUtils?.getPathForFile ? webUtils.getPathForFile(file) : ''
+    } catch {
+      return ''
+    }
+  },
   showItemInFolder: (filePath) => ipcRenderer.invoke('shell:showItemInFolder', filePath),
+  openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
   writeClipboardText: (text) => ipcRenderer.invoke('clipboard:writeText', text),
+  readClipboardText: () => ipcRenderer.invoke('clipboard:readText'),
   onFileDrop: (callback) => {
     const handler = (_event: any, filePath: string) => callback(filePath)
     ipcRenderer.on('app:open-file', handler)

@@ -3,7 +3,7 @@ import path from 'path'
 import fs from 'fs'
 import { promises as fsPromises } from 'fs'
 import { fileURLToPath } from 'url'
-import { inspectJsonRange, LargeJsonRangeReader, readJsonRows } from '../src/services/largeJsonScanner'
+import { inspectJsonRange, LargeJsonRangeReader, readJsonRows, searchLargeJsonText } from '../src/services/largeJsonScanner'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -37,7 +37,8 @@ function isSupportedDataFile(filePath: string): boolean {
     lower.endsWith('.jsonl') ||
     lower.endsWith('.ndjson') ||
     lower.endsWith('.geojson') ||
-    lower.endsWith('.txt')
+    lower.endsWith('.txt') ||
+    lower.endsWith('.log')
   )
 }
 
@@ -257,9 +258,28 @@ function createApplicationMenu() {
         click: async () => {
           const res = await handleOpenFile()
           if (!res.canceled && res.filePaths.length > 0) {
-            sendToActiveWindow('app:open-file', res.filePaths[0])
+            for (const fp of res.filePaths) {
+              app.addRecentDocument?.(fp)
+              sendToActiveWindow('app:open-file', fp)
+            }
           }
         }
+      },
+      {
+        label: '从剪贴板粘贴 JSON',
+        accelerator: 'CmdOrCtrl+Shift+V',
+        click: () => sendToActiveWindow('app:paste-json')
+      },
+      { type: 'separator' },
+      {
+        label: '保存',
+        accelerator: 'CmdOrCtrl+S',
+        click: () => sendToActiveWindow('app:save-file')
+      },
+      {
+        label: '另存为...',
+        accelerator: 'CmdOrCtrl+Shift+S',
+        click: () => sendToActiveWindow('app:save-file-as')
       },
       {
         label: '导出数据...',
@@ -272,7 +292,14 @@ function createApplicationMenu() {
         click: () => sendToActiveWindow('app:sample-data')
       },
       { type: 'separator' },
-      isMac ? { role: 'close', label: '关闭窗口' } : { role: 'quit', label: '退出' }
+      {
+        label: '关闭当前标签页',
+        accelerator: 'CmdOrCtrl+W',
+        click: () => sendToActiveWindow('app:close-tab')
+      },
+      isMac
+        ? { role: 'close', label: '关闭窗口', accelerator: 'CmdOrCtrl+Shift+W' }
+        : { role: 'quit', label: '退出' }
     ]
   }
 
@@ -285,7 +312,13 @@ function createApplicationMenu() {
       { role: 'cut', label: '剪切' },
       { role: 'copy', label: '复制' },
       { role: 'paste', label: '粘贴' },
-      { role: 'selectAll', label: '全选' }
+      { role: 'selectAll', label: '全选' },
+      { type: 'separator' },
+      {
+        label: '查找',
+        accelerator: 'CmdOrCtrl+F',
+        click: () => sendToActiveWindow('app:focus-search')
+      }
     ]
   }
 
@@ -410,9 +443,9 @@ async function handleOpenFile() {
   if (!targetWin) return { canceled: true, filePaths: [] }
   return dialog.showOpenDialog(targetWin, {
     title: '选择 JSON / JSONL 文件',
-    properties: ['openFile'],
+    properties: ['openFile', 'multiSelections'],
     filters: [
-      { name: 'JSON 数据文件', extensions: ['json', 'jsonl', 'txt', 'geojson', 'ndjson'] },
+      { name: 'JSON 数据文件', extensions: ['json', 'jsonl', 'txt', 'geojson', 'ndjson', 'log'] },
       { name: '所有文件', extensions: ['*'] }
     ]
   })
@@ -443,6 +476,7 @@ ipcMain.handle('file:read', async (_, filePath: string) => {
     }
     const stats = await fsPromises.stat(filePath)
     const content = await fsPromises.readFile(filePath, 'utf-8')
+    app.addRecentDocument?.(filePath)
     return { success: true, content, size: stats.size }
   } catch (err: any) {
     return { success: false, error: err?.message || '读取文件失败' }
@@ -566,6 +600,28 @@ ipcMain.handle(
   }
 )
 
+ipcMain.handle(
+  'file:searchText',
+  async (
+    _,
+    filePath: string,
+    query: string,
+    options: { caseSensitive?: boolean; isRegex?: boolean; maxMatches?: number } = {}
+  ) => {
+    if (typeof filePath !== 'string' || filePath.length === 0 || typeof query !== 'string') {
+      return { success: false, error: '搜索参数无效' }
+    }
+    try {
+      const data = await withRangeReader(filePath, (reader) =>
+        searchLargeJsonText(reader, query, options)
+      )
+      return { success: true, data }
+    } catch (err: any) {
+      return { success: false, error: err?.message || '大文件搜索失败' }
+    }
+  }
+)
+
 ipcMain.handle('file:save', async (_, filePath: string, content: string) => {
   try {
     if (typeof filePath !== 'string' || filePath.length === 0 || typeof content !== 'string') {
@@ -608,10 +664,22 @@ ipcMain.handle('shell:showItemInFolder', async (_, filePath: string) => {
   shell.showItemInFolder(filePath)
 })
 
+ipcMain.handle('shell:openExternal', async (_, targetUrl: string) => {
+  if (typeof targetUrl === 'string' && /^https?:\/\//i.test(targetUrl)) {
+    await shell.openExternal(targetUrl)
+    return true
+  }
+  return false
+})
+
 ipcMain.handle('clipboard:writeText', (_, text: string) => {
   if (typeof text !== 'string') return false
   clipboard.writeText(text)
   return true
+})
+
+ipcMain.handle('clipboard:readText', () => {
+  return clipboard.readText()
 })
 
 // Window Controls
