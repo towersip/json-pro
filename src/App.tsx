@@ -10,6 +10,12 @@ import { AboutModal } from './components/Modals/AboutModal'
 import { ImportModal } from './components/Modals/ImportModal'
 import { ShortcutsModal } from './components/Modals/ShortcutsModal'
 import {
+  loadUpdatePreferences,
+  saveUpdatePreferences,
+  UpdateModal,
+  UpdatePreferences,
+} from './components/Modals/UpdateModal'
+import {
   TabItem,
   ViewMode,
   SearchOptions,
@@ -35,6 +41,7 @@ import {
   saveFileDirect,
 } from './services/fileService'
 import { saveLargeFile } from './services/largeJsonService'
+import { desktopApi, UpdateCheckResult, UpdateProgressEvent } from './services/desktopApi'
 import { generateSampleJson } from './services/sampleDataService'
 import { looksLikeJsonLines, repairJsonString, tryUnwrapEscapedJson } from './services/jsonUtils'
 import { useTheme } from './hooks/useTheme'
@@ -133,6 +140,11 @@ export function App() {
   const [isExportModalOpen, setIsExportModalOpen] = useState(false)
   const [isAboutModalOpen, setIsAboutModalOpen] = useState(false)
   const [isShortcutsModalOpen, setIsShortcutsModalOpen] = useState(false)
+  const [isUpdateModalOpen, setIsUpdateModalOpen] = useState(false)
+  const [isCheckingUpdate, setIsCheckingUpdate] = useState(false)
+  const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(null)
+  const [updateProgress, setUpdateProgress] = useState<UpdateProgressEvent | null>(null)
+  const [updatePrefs, setUpdatePrefs] = useState<UpdatePreferences>(() => loadUpdatePreferences())
   const [importModalState, setImportModalState] = useState<{ open: boolean; mode: 'paste' | 'url' }>({
     open: false,
     mode: 'paste',
@@ -682,7 +694,7 @@ export function App() {
     }
   }, [mountOpenFileData, addToast])
 
-  // Open a file from file path (Finder / Recent Files / Electron Drop)
+  // Open a file from file path (Finder / Explorer / Recent Files / Native Drop)
   const openFileFromPath = useCallback(
     async (filePath: string) => {
       if (!filePath) return
@@ -749,7 +761,7 @@ export function App() {
       }
 
       try {
-        if (!forceSaveAs && targetTab.filePath && window.electronAPI) {
+        if (!forceSaveAs && targetTab.filePath && desktopApi.isDesktop()) {
           await saveFileDirect(targetTab.filePath, targetTab.rawText)
           setTabs((prev) =>
             prev.map((t) =>
@@ -1239,7 +1251,125 @@ export function App() {
     }
   }, [handleChangeViewModeForTab])
 
-  // Stable refs for Electron menu listeners
+  // GitHub Releases Version Check & Auto-Update Lifecycle
+  const handleCheckForUpdates = useCallback(
+    async (silent = false) => {
+      if (!desktopApi.isDesktop()) {
+        if (!silent) {
+          setUpdateResult({
+            status: 'error',
+            currentVersion: '1.0.0',
+            canAutoInstall: false,
+            releaseUrl: 'https://github.com/945967063/json-pro/releases',
+            source: 'github-api',
+            error: '自动更新仅在 macOS / Windows 桌面客户端中可用',
+          })
+          setIsUpdateModalOpen(true)
+        }
+        return
+      }
+
+      if (!silent) {
+        setIsUpdateModalOpen(true)
+        setUpdateProgress(null)
+      }
+      setIsCheckingUpdate(true)
+      try {
+        const res = await desktopApi.checkForUpdates()
+        setUpdateResult(res)
+        if (silent && res.status === 'available' && res.latestVersion) {
+          const prefs = loadUpdatePreferences()
+          if (prefs.skippedVersion !== res.latestVersion) {
+            addToast('info', `发现新版本 v${res.latestVersion}（GitHub Releases）`, {
+              actionLabel: '查看更新',
+              onAction: () => setIsUpdateModalOpen(true),
+              durationMs: 7000,
+            })
+          }
+        }
+      } catch (err: any) {
+        const fallback: UpdateCheckResult = {
+          status: 'error',
+          currentVersion: '1.0.0',
+          canAutoInstall: false,
+          releaseUrl: 'https://github.com/945967063/json-pro/releases',
+          source: 'github-api',
+          error: err?.message || String(err) || '检查更新时发生未知错误',
+        }
+        setUpdateResult(fallback)
+      } finally {
+        setIsCheckingUpdate(false)
+      }
+    },
+    [addToast]
+  )
+
+  const handleInstallUpdate = useCallback(async () => {
+    setUpdateProgress({
+      phase: 'downloading',
+      downloaded: 0,
+      percent: 0,
+      message: '正在准备下载更新包...',
+    })
+    try {
+      const res = await desktopApi.downloadAndInstallUpdate()
+      if (!res.success) {
+        const msg = res.error || '下载或安装更新失败'
+        setUpdateProgress({ phase: 'error', downloaded: 0, message: msg })
+        addToast('error', msg)
+      } else {
+        addToast('success', '更新包已安装完成，重启应用即可生效')
+      }
+    } catch (err: any) {
+      const msg = err?.message || String(err) || '自动更新失败'
+      setUpdateProgress({ phase: 'error', downloaded: 0, message: msg })
+      addToast('error', msg)
+    }
+  }, [addToast])
+
+  const handleRelaunchApp = useCallback(() => {
+    void desktopApi.relaunchApp()
+  }, [])
+
+  const handleSkipUpdateVersion = useCallback(
+    (version: string) => {
+      const next = { ...updatePrefs, skippedVersion: version }
+      setUpdatePrefs(next)
+      saveUpdatePreferences(next)
+      addToast('info', `已跳过 v${version} 的自动提醒，您随时可手动检查更新`)
+    },
+    [updatePrefs, addToast]
+  )
+
+  const handleToggleAutoCheckUpdates = useCallback(
+    (enabled: boolean) => {
+      const next = { ...updatePrefs, autoCheckOnStartup: enabled }
+      setUpdatePrefs(next)
+      saveUpdatePreferences(next)
+    },
+    [updatePrefs]
+  )
+
+  // Startup silent update check (runs 3s after desktop launch if enabled)
+  useEffect(() => {
+    if (!desktopApi.isDesktop()) return
+    const prefs = loadUpdatePreferences()
+    if (!prefs.autoCheckOnStartup) return
+    const timer = window.setTimeout(() => {
+      void handleCheckForUpdates(true)
+    }, 3000)
+    return () => window.clearTimeout(timer)
+  }, [handleCheckForUpdates])
+
+  // Subscribe to Rust updater download/install progress events
+  useEffect(() => {
+    if (!desktopApi.isDesktop()) return
+    return desktopApi.onUpdateProgress((evt) => {
+      setUpdateProgress(evt)
+    })
+  }, [])
+
+  // Stable refs for native desktop menu listeners
   const menuActionsRef = useRef({
     handleNewTab,
     handleCloseTab,
@@ -1248,6 +1378,7 @@ export function App() {
     handleOpenExportModal,
     handleFocusSearch,
     handleChangeViewModeForTab,
+    handleCheckForUpdates,
     openFileFromPath,
     activeTabId,
   })
@@ -1261,81 +1392,87 @@ export function App() {
       handleOpenExportModal,
       handleFocusSearch,
       handleChangeViewModeForTab,
+      handleCheckForUpdates,
       openFileFromPath,
       activeTabId,
     }
   })
 
-  // Electron Menu Listeners & Ready Handshake
+  // Tauri Native Menu Listeners, Drag Hover, & Ready Handshake
   useEffect(() => {
-    if (!window.electronAPI) return
+    if (!desktopApi.isDesktop()) return
 
-    const cleanupAbout = window.electronAPI.onOpenAbout
-      ? window.electronAPI.onOpenAbout(() => setIsAboutModalOpen(true))
-      : window.electronAPI.onMenuAction('app:open-about', () => setIsAboutModalOpen(true))
-
-    const cleanupDrop = window.electronAPI.onFileDrop((filePath) => {
+    const cleanupAbout = desktopApi.onEvent('app:open-about', () => setIsAboutModalOpen(true))
+    const cleanupCheckUpdates = desktopApi.onEvent('app:check-updates', () => {
+      void menuActionsRef.current.handleCheckForUpdates(false)
+    })
+    const cleanupOpenFile = desktopApi.onFileOpen((filePath) => {
       void menuActionsRef.current.openFileFromPath(filePath)
     })
+    const cleanupDragHover = desktopApi.onDragHover((hovering) => {
+      setIsDraggingFile(hovering)
+    })
 
-    if (window.electronAPI.signalRendererReady) {
-      window.electronAPI
-        .signalRendererReady()
-        .then((launchFiles) => {
-          if (launchFiles && launchFiles.length > 0) {
-            for (const f of launchFiles) {
-              void menuActionsRef.current.openFileFromPath(f)
-            }
+    void desktopApi
+      .signalRendererReady()
+      .then((launchFiles) => {
+        if (launchFiles && launchFiles.length > 0) {
+          for (const f of launchFiles) {
+            void menuActionsRef.current.openFileFromPath(f)
           }
-        })
-        .catch(() => {})
-    }
+        }
+      })
+      .catch(() => {})
 
-    const cleanupNewTab = window.electronAPI.onMenuAction('app:new-tab', () => {
+    const cleanupNewTab = desktopApi.onEvent('app:new-tab', () => {
       menuActionsRef.current.handleNewTab()
     })
-    const cleanupCloseTab = window.electronAPI.onMenuAction('app:close-tab', () => {
+    const cleanupCloseTab = desktopApi.onEvent('app:close-tab', () => {
       menuActionsRef.current.handleCloseTab(menuActionsRef.current.activeTabId)
     })
-    const cleanupSave = window.electronAPI.onMenuAction('app:save-file', () => {
+    const cleanupSave = desktopApi.onEvent('app:save-file', () => {
       void menuActionsRef.current.handleSaveTab(menuActionsRef.current.activeTabId, false)
     })
-    const cleanupSaveAs = window.electronAPI.onMenuAction('app:save-file-as', () => {
+    const cleanupSaveAs = desktopApi.onEvent('app:save-file-as', () => {
       void menuActionsRef.current.handleSaveTab(menuActionsRef.current.activeTabId, true)
     })
-    const cleanupPaste = window.electronAPI.onMenuAction('app:paste-json', () => {
+    const cleanupPaste = desktopApi.onEvent('app:paste-json', () => {
       void menuActionsRef.current.handleQuickPasteJson()
     })
-    const cleanupFind = window.electronAPI.onMenuAction('app:focus-search', () => {
+    const cleanupFind = desktopApi.onEvent('app:focus-search', () => {
       menuActionsRef.current.handleFocusSearch()
     })
-    const cleanupExport = window.electronAPI.onMenuAction('app:export', () => {
+    const cleanupExport = desktopApi.onEvent('app:export', () => {
       menuActionsRef.current.handleOpenExportModal()
     })
-    const cleanupSample = window.electronAPI.onMenuAction('app:sample-data', () => {
+    const cleanupSample = desktopApi.onEvent('app:sample-data', () => {
       setIsSampleModalOpen(true)
     })
-    const cleanupSwitchView = window.electronAPI.onMenuAction('app:switch-view', (mode: ViewMode) => {
+    const cleanupSwitchView = desktopApi.onEvent<ViewMode>('app:switch-view', (mode) => {
       menuActionsRef.current.handleChangeViewModeForTab(menuActionsRef.current.activeTabId, mode)
     })
 
     return () => {
-      cleanupAbout?.()
-      cleanupDrop?.()
-      cleanupNewTab?.()
-      cleanupCloseTab?.()
-      cleanupSave?.()
-      cleanupSaveAs?.()
-      cleanupPaste?.()
-      cleanupFind?.()
-      cleanupExport?.()
-      cleanupSample?.()
-      cleanupSwitchView?.()
+      cleanupAbout()
+      cleanupCheckUpdates()
+      cleanupOpenFile()
+      cleanupDragHover()
+      cleanupNewTab()
+      cleanupCloseTab()
+      cleanupSave()
+      cleanupSaveAs()
+      cleanupPaste()
+      cleanupFind()
+      cleanupExport()
+      cleanupSample()
+      cleanupSwitchView()
     }
   }, [])
 
-  // Drag & Drop with Visual Overlay + Multi-File + Electron Path Preservation
+  // Browser Drag & Drop fallback (Desktop mode uses native Tauri DragDropEvent to preserve full disk paths)
   useEffect(() => {
+    if (desktopApi.isDesktop()) return
+
     const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types || []).includes('Files')
 
     const handleDragEnter = (e: DragEvent) => {
@@ -1370,12 +1507,6 @@ export function App() {
       if (files.length === 0) return
 
       for (const file of files) {
-        // In Electron 32+, use webUtils.getPathForFile to preserve native disk path & large-file reader!
-        const nativePath = window.electronAPI?.getPathForFile?.(file)
-        if (nativePath) {
-          await openFileFromPath(nativePath)
-          continue
-        }
         try {
           const data = await readBrowserFile(file)
           mountOpenFileData(data)
@@ -1396,7 +1527,7 @@ export function App() {
       window.removeEventListener('dragleave', handleDragLeave)
       window.removeEventListener('drop', handleDrop)
     }
-  }, [openFileFromPath, mountOpenFileData, addToast])
+  }, [mountOpenFileData, addToast])
 
   // Global Keyboard Shortcuts
   useEffect(() => {
@@ -1475,7 +1606,7 @@ export function App() {
         onCloseRightTabs={handleCloseRightTabs}
         onDuplicateTab={handleDuplicateTab}
         onReloadTab={(id) => void handleReloadTab(id)}
-        onRevealTabInFolder={(fp) => void window.electronAPI?.showItemInFolder(fp)}
+        onRevealTabInFolder={(fp) => void desktopApi.showItemInFolder(fp)}
         onCopyFilePath={(fp) => {
           void copyTextToClipboard(fp).then(() => addToast('success', '已复制文件路径'))
         }}
@@ -1492,6 +1623,16 @@ export function App() {
         onSetTheme={setTheme}
         onSetAccent={setAccent}
         onOpenAbout={() => setIsAboutModalOpen(true)}
+        availableUpdateVersion={
+          updateResult?.status === 'available' ? updateResult.latestVersion || null : null
+        }
+        onOpenUpdates={() => {
+          if (updateResult?.status === 'available') {
+            setIsUpdateModalOpen(true)
+          } else {
+            void handleCheckForUpdates(false)
+          }
+        }}
       />
 
       {/* Main Viewport Content Area */}
@@ -1556,12 +1697,22 @@ export function App() {
       {/* Bottom Status Bar */}
       <StatusBar
         activeTab={activeTab}
+        availableUpdateVersion={
+          updateResult?.status === 'available' ? updateResult.latestVersion || null : null
+        }
         onToggleJsonLMode={
           activeTab && !activeTab.isLargeFile
             ? () => handleToggleJsonLModeForTab(activeTab.id)
             : undefined
         }
         onOpenShortcuts={() => setIsShortcutsModalOpen(true)}
+        onOpenUpdates={() => {
+          if (updateResult?.status === 'available') {
+            setIsUpdateModalOpen(true)
+          } else {
+            void handleCheckForUpdates(false)
+          }
+        }}
         onOpenAbout={() => setIsAboutModalOpen(true)}
       />
 
@@ -1628,7 +1779,27 @@ export function App() {
       )}
 
       {/* Modals */}
-      <AboutModal isOpen={isAboutModalOpen} onClose={() => setIsAboutModalOpen(false)} />
+      <AboutModal
+        isOpen={isAboutModalOpen}
+        onClose={() => setIsAboutModalOpen(false)}
+        onCheckUpdates={() => void handleCheckForUpdates(false)}
+        hasAvailableUpdate={updateResult?.status === 'available'}
+        latestVersion={updateResult?.latestVersion}
+      />
+
+      <UpdateModal
+        isOpen={isUpdateModalOpen}
+        isChecking={isCheckingUpdate}
+        result={updateResult}
+        progress={updateProgress}
+        autoCheckOnStartup={updatePrefs.autoCheckOnStartup}
+        onClose={() => setIsUpdateModalOpen(false)}
+        onCheckAgain={() => void handleCheckForUpdates(false)}
+        onInstallUpdate={() => void handleInstallUpdate()}
+        onRelaunch={handleRelaunchApp}
+        onSkipVersion={handleSkipUpdateVersion}
+        onToggleAutoCheck={handleToggleAutoCheckUpdates}
+      />
 
       <ShortcutsModal isOpen={isShortcutsModalOpen} onClose={() => setIsShortcutsModalOpen(false)} />
 

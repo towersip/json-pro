@@ -1,0 +1,111 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "JSON Pro",
+  "version": "1.0.0",
+  "identifier": "com.antigravity.jsonpro",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:5173",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [
+      {
+        "label": "main",
+        "title": "JSON Pro - 高性能大文件 JSON 查看器与分析工具",
+        "width": 1300,
+        "height": 860,
+        "minWidth": 900,
+        "minHeight": 600,
+        "center": true,
+        "resizable": true,
+        "fullscreen": false,
+        "backgroundColor": "#18181b",
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": {
+          "x": 16,
+          "y": 22
+        },
+        "dragDropEnabled": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "createUpdaterArtifacts": false,
+    "category": "DeveloperTool",
+    "copyright": "Copyright © 2026 lileyi. All rights reserved.",
+    "shortDescription": "高性能大文件 JSON/JSONL 查看器与多维结构分析套件",
+    "longDescription": "JSON Pro 是一款基于 Rust 与 Tauri 构建的跨平台高性能大文件 JSON/JSONL 查看器与多维分析套件，支持 1GB+ 文件原生磁盘流式扫描、虚拟树形视图、多维表格、离线 Monaco 编辑器与 GitHub 自动更新。",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "fileAssociations": [
+      {
+        "ext": ["json", "geojson"],
+        "name": "JSON Document",
+        "description": "JSON Data File",
+        "role": "Editor",
+        "mimeType": "application/json"
+      },
+      {
+        "ext": ["jsonl", "ndjson"],
+        "name": "JSON Lines Document",
+        "description": "Newline Delimited JSON File",
+        "role": "Editor",
+        "mimeType": "application/x-ndjson"
+      }
+    ],
+    "macOS": {
+      "minimumSystemVersion": "12.0",
+      "dmg": {
+        "windowSize": {
+          "width": 540,
+          "height": 380
+        },
+        "appPosition": {
+          "x": 130,
+          "y": 190
+        },
+        "applicationFolderPosition": {
+          "x": 410,
+          "y": 190
+        }
+      }
+    },
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["SimpChinese", "English"],
+        "displayLanguageSelector": false,
+        "installerIcon": "icons/icon.ico",
+        "compression": "lzma"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "",
+      "endpoints": [
+        "https://github.com/945967063/json-pro/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
+}

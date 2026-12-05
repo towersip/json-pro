@@ -8,6 +8,7 @@ import {
   searchLargeJsonText,
 } from './largeJsonScanner'
 import { LargeFileSource, NodeCopyMode } from '../types'
+import { desktopApi } from './desktopApi'
 
 export type {
   LargeJsonInspectResult,
@@ -36,8 +37,8 @@ function getBrowserSource(source: LargeFileSource): File {
   return source.file
 }
 
-function isElectronSource(source: LargeFileSource): source is LargeFileSource & { filePath: string } {
-  return Boolean(source.filePath && typeof window !== 'undefined' && window.electronAPI)
+function isDesktopSource(source: LargeFileSource): source is LargeFileSource & { filePath: string } {
+  return Boolean(source.filePath && desktopApi.isDesktop())
 }
 
 export async function inspectLargeJsonNode(
@@ -50,8 +51,8 @@ export async function inspectLargeJsonNode(
   rootPath = '$',
   rootKey: string | number = 'root'
 ): Promise<LargeJsonInspectResult> {
-  if (isElectronSource(source)) {
-    const result = await window.electronAPI!.inspectJsonNode(
+  if (isDesktopSource(source)) {
+    const result = await desktopApi.inspectJsonNode(
       source.filePath,
       start,
       end,
@@ -88,8 +89,8 @@ export async function readLargeJsonRows(
   rootPath = '$',
   rootKey: string | number = 'root'
 ): Promise<LargeJsonRowsResult> {
-  if (isElectronSource(source)) {
-    const result = await window.electronAPI!.readJsonRows(
+  if (isDesktopSource(source)) {
+    const result = await desktopApi.readJsonRows(
       source.filePath,
       start,
       end,
@@ -122,8 +123,8 @@ export async function readLargeJsonPreview(
   length = 64 * 1024
 ): Promise<string> {
   const safeLength = Math.min(1024 * 1024, Math.max(1, length))
-  if (isElectronSource(source)) {
-    const result = await window.electronAPI!.readFileChunk(source.filePath, start, safeLength)
+  if (isDesktopSource(source)) {
+    const result = await desktopApi.readFileChunk(source.filePath, start, safeLength)
     if (!result.success) throw new Error(result.error || '无法读取原文预览')
     return result.data || ''
   }
@@ -151,8 +152,8 @@ export async function readLargeJsonNodeText(
 
   let rawText = ''
   if (byteLength > 0) {
-    if (isElectronSource(source)) {
-      const result = await window.electronAPI!.readFileChunk(source.filePath, start, byteLength)
+    if (isDesktopSource(source)) {
+      const result = await desktopApi.readFileChunk(source.filePath, start, byteLength)
       if (!result.success) throw new Error(result.error || '读取节点数据失败')
       rawText = result.data || ''
     } else {
@@ -189,10 +190,10 @@ export async function readLargeJsonNodeText(
 }
 
 export async function saveLargeFile(source: LargeFileSource, defaultName: string): Promise<boolean> {
-  if (isElectronSource(source)) {
-    const dialogRes = await window.electronAPI!.saveFileDialog(defaultName)
+  if (isDesktopSource(source)) {
+    const dialogRes = await desktopApi.saveFileDialog(defaultName)
     if (dialogRes.canceled || !dialogRes.filePath) return false
-    const result = await window.electronAPI!.copyFile(source.filePath, dialogRes.filePath)
+    const result = await desktopApi.copyFile(source.filePath, dialogRes.filePath)
     if (!result.success) throw new Error(result.error || '导出大文件失败')
     return true
   }
@@ -214,8 +215,8 @@ export async function searchLargeJsonFile(
   query: string,
   options: { caseSensitive?: boolean; isRegex?: boolean; maxMatches?: number } = {}
 ): Promise<LargeJsonSearchResult> {
-  if (isElectronSource(source)) {
-    const result = await window.electronAPI!.searchLargeFile(source.filePath, query, options)
+  if (isDesktopSource(source)) {
+    const result = await desktopApi.searchLargeFile(source.filePath, query, options)
     if (!result.success || !result.data) {
       throw new Error(result.error || '大文件搜索失败')
     }

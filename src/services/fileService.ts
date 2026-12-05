@@ -1,4 +1,5 @@
 import { LargeFileSource, RecentFileItem } from '../types'
+import { desktopApi } from './desktopApi'
 import { LARGE_FILE_THRESHOLD } from './largeJsonService'
 
 const RECENT_FILES_STORAGE_KEY = 'json_pro_recent_files_v1'
@@ -95,9 +96,9 @@ export function clearRecentFiles(): RecentFileItem[] {
 }
 
 export async function openFiles(): Promise<OpenFileData[]> {
-  // If running in Electron
-  if (typeof window !== 'undefined' && window.electronAPI) {
-    const dialogRes = await window.electronAPI.openFileDialog()
+  // If running in Rust/Tauri Desktop App
+  if (desktopApi.isDesktop()) {
+    const dialogRes = await desktopApi.openFileDialog()
     if (dialogRes.canceled || dialogRes.filePaths.length === 0) {
       return []
     }
@@ -162,12 +163,12 @@ export async function openFile(): Promise<OpenFileData | null> {
 }
 
 export async function openFileFromPath(filePath: string): Promise<OpenFileData> {
-  if (typeof window === 'undefined' || !window.electronAPI) {
+  if (!desktopApi.isDesktop()) {
     throw new Error('当前环境不支持通过路径打开文件')
   }
   const fileName = getFileName(filePath)
   const isJsonL = isJsonLinesFile(fileName)
-  const fileStats = await window.electronAPI.getFileStats(filePath)
+  const fileStats = await desktopApi.getFileStats(filePath)
   if (!fileStats) throw new Error('无法获取文件信息（文件可能已移动或删除）')
 
   if (isLargeFileSize(fileStats.size)) {
@@ -182,7 +183,7 @@ export async function openFileFromPath(filePath: string): Promise<OpenFileData> 
     }
   }
 
-  const fileRes = await window.electronAPI.readFile(filePath)
+  const fileRes = await desktopApi.readFile(filePath)
   if (!fileRes.success || fileRes.content === undefined) {
     throw new Error(fileRes.error || '无法读取文件')
   }
@@ -197,10 +198,10 @@ export async function openFileFromPath(filePath: string): Promise<OpenFileData> 
 }
 
 export async function saveFileDirect(filePath: string, content: string): Promise<boolean> {
-  if (typeof window === 'undefined' || !window.electronAPI) {
+  if (!desktopApi.isDesktop()) {
     return false
   }
-  const res = await window.electronAPI.saveFile(filePath, content)
+  const res = await desktopApi.saveFile(filePath, content)
   if (!res.success) {
     throw new Error(res.error || '保存文件失败')
   }
@@ -211,12 +212,12 @@ export async function saveFile(
   content: string,
   defaultName = 'export.json'
 ): Promise<{ saved: boolean; filePath?: string; fileName?: string }> {
-  if (typeof window !== 'undefined' && window.electronAPI) {
-    const dialogRes = await window.electronAPI.saveFileDialog(defaultName)
+  if (desktopApi.isDesktop()) {
+    const dialogRes = await desktopApi.saveFileDialog(defaultName)
     if (dialogRes.canceled || !dialogRes.filePath) {
       return { saved: false }
     }
-    const saveRes = await window.electronAPI.saveFile(dialogRes.filePath, content)
+    const saveRes = await desktopApi.saveFile(dialogRes.filePath, content)
     if (!saveRes.success) {
       throw new Error(saveRes.error || '保存文件失败')
     }
@@ -297,8 +298,8 @@ export function formatJson(jsonString: string, indent = 2): string {
 }
 
 export async function copyTextToClipboard(text: string): Promise<void> {
-  if (typeof window !== 'undefined' && window.electronAPI?.writeClipboardText) {
-    const copied = await window.electronAPI.writeClipboardText(text)
+  if (desktopApi.isDesktop()) {
+    const copied = await desktopApi.writeClipboardText(text)
     if (copied) return
   }
 
@@ -335,8 +336,8 @@ export async function copyTextToClipboard(text: string): Promise<void> {
 }
 
 export async function readTextFromClipboard(): Promise<string> {
-  if (typeof window !== 'undefined' && window.electronAPI?.readClipboardText) {
-    return window.electronAPI.readClipboardText()
+  if (desktopApi.isDesktop()) {
+    return desktopApi.readClipboardText()
   }
   if (typeof navigator !== 'undefined' && navigator.clipboard?.readText) {
     return navigator.clipboard.readText()

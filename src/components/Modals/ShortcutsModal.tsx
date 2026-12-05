@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react'
 import { X, Keyboard } from 'lucide-react'
+import { desktopApi } from '../../services/desktopApi'
 
 interface ShortcutsModalProps {
   isOpen: boolean
@@ -18,9 +19,7 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ isOpen, onClose 
 
   if (!isOpen) return null
 
-  const isMac =
-    typeof window !== 'undefined' &&
-    (!!window.electronAPI?.isMac || /Mac|Macintosh|Apple/i.test(navigator.userAgent || ''))
+  const isMac = desktopApi.isMac()
   const mod = isMac ? '⌘' : 'Ctrl+'
 
   const groups = [

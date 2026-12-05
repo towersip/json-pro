@@ -33,7 +33,7 @@ import {
   unescapeJsonText,
 } from '../../services/jsonUtils'
 
-// Configure offline local Monaco workers (eliminates jsDelivr CDN dependency in Electron & offline networks)
+// Configure offline local Monaco workers (eliminates CDN dependency in desktop & offline networks)
 const monacoGlobal = self as typeof self & {
   MonacoEnvironment?: {
     getWorker: (_workerId: string, label: string) => Worker

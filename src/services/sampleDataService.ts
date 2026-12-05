@@ -2,20 +2,21 @@ export function generateSampleJson(sizeType: 'small' | 'medium' | 'large' | 'mas
   if (sizeType === 'small') {
     const data = {
       app: 'JSON Pro',
-      version: '1.0.0 Pro',
+      version: '1.0.0 Rust',
       description: '全平台高性能大文件 JSON 查看器与多维分析套件',
       features: [
+        'Rust 原生 1GB+ 磁盘流式扫描与搜索',
         '虚拟化高性能树形渲染 (Virtual Tree)',
         '大数组自动分页切片 (Array Chunking)',
         'JSONPath 毫秒级异步查询',
         '多维表格视图与 CSV 导出',
-        'Monaco 源码高亮编辑器',
-        '结构与数据类型统计分析'
+        '离线 Monaco 源码高亮编辑器',
+        'GitHub Releases 版本检测与自动更新'
       ],
       systemInfo: {
-        platforms: ['macOS', 'Windows', 'Linux', 'Web'],
-        engine: 'V8 + React 18 + Electron + Web Worker',
-        optimizedFor: 'Apple Silicon, Intel x64, AMD64, ARM64'
+        platforms: ['macOS', 'Windows', 'Web'],
+        engine: 'Rust + Tauri v2 + React 18 + Web Worker',
+        optimizedFor: 'Apple Silicon, Intel x64, Windows x64/ARM64'
       },
       sampleMetrics: {
         maxSupportedFileSize: '1GB+',

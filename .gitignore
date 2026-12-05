@@ -63,11 +63,15 @@ jspm_packages/
 
 # Vite & Bundler output
 dist/
-dist-electron/
 dist-ssr/
 release/
-protected/
 *.local
+
+# Rust / Tauri build artifacts
+src-tauri/target/
+src-tauri/gen/schemas/
+*.key
+*.key.pub
 
 # Editor directories and files
 .vscode/*

@@ -1,47 +1,32 @@
-# JSON Pro - 跨平台高性能大文件 JSON 查看与多维分析套件
+# JSON Pro - Rust + Tauri v2 跨平台高性能大文件 JSON 查看与分析套件
 
-![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20%7C%20Linux%20%7C%20Web-blue?style=flat-square)
-![React 18 & TypeScript](https://img.shields.io/badge/Stack-React%2018%20%7C%20TypeScript%20%7C%20Electron%20%7C%20Vite-61DAFB?style=flat-square)
+![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows-blue?style=flat-square)
+![Stack](https://img.shields.io/badge/Stack-Rust%20%7C%20Tauri%20v2%20%7C%20React%2018%20%7C%20TypeScript-orange?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)
 
-**JSON Pro** 是一款现代化、极速响应的跨平台桌面级 JSON/JSONL 查看与多维分析套件（支持 macOS、Windows、Linux 及 Web 浏览器）。针对开发人员在日常处理 **10MB ~ 1GB+ 大型 JSON 文件、日志埋点、嵌套接口响应以及大模型 JSON Lines 数据** 时常见的卡顿、内存暴涨、编辑不便与排错低效问题进行了底层多线程异步、虚拟化与开发体验深度优化。
+**JSON Pro** 是一款使用 **Rust + Tauri v2** 重构的原生级跨平台桌面应用（重点支持 **macOS Apple Silicon / Intel** 与 **Windows x64 / ARM64**）。相比旧版 Electron 架构，安装包体积大幅缩小、内存占用显著降低、冷启动瞬时响应，并将 **250MB ~ 1GB+ 超大 JSON/JSONL 磁盘流式扫描与正则检索** 下沉至原生 Rust 引擎执行，同时内置 **GitHub Releases 版本检测与签名校验自动更新**。
 
 ---
 
 ## ✨ 核心特性
 
-### 1. 🚀 专为大文件设计的极速性能引擎
-- **Web Worker 异步解析与查询**：后台线程执行流式解析、统计分析、JSONPath 查询与 Schema 代码推导，主线程始终保持 60fps 丝滑流畅。
-- **1GB+ 磁盘按需范围模式**：文件大于 250MB 后不再全量载入内存；Electron 主进程 / 浏览器 File API 按字节范围按需扫描树节点与分页表格。
-- **大文件流式磁盘搜索 & 字节偏移预览**：支持 4MB 分块流式全文/正则检索，并支持按字节偏移 / 百分比任意翻页预览 1GB+ 源码片段。
-- **虚拟化按需渲染 (Virtual Scrolling)**：基于 `@tanstack/react-virtual` 树形/表格虚拟滚动，超长数组（>500 项）自动分块展示。
-- **智能 JSON Lines (JSONL) 自动识别**：不仅根据 `.jsonl`/`.ndjson` 扩展名识别，还能自动探测粘贴或无后缀日志中的 JSONL 格式，并支持底部状态栏一键切换 JSON / JSONL 解析模式。
+### 1. 🦀 Rust 原生桌面核心与 1GB+ 流式引擎
+- **原生 Rust 大文件流式扫描器 (`src-tauri/src/large_json.rs`)**：文件大于 250MB 后自动启用磁盘按需范围模式，采用 4MB 滑动字节窗口与后台线程池扫描树节点、分页表格，不将整个文件载入内存。
+- **Rust 流式磁盘全文 / 正则搜索**：原生 `regex` 引擎 4MB 分块零拷贝扫描 1GB+ 文件，精确追踪 UTF-8 字节偏移与行号，支持按偏移量/百分比跳转预览源码。
+- **免 CORS 原生远程加载**：`从 URL 加载` 通过 Rust `reqwest` 客户端发起请求，彻底摆脱浏览器跨域限制。
+- **原生系统集成**：支持 macOS/Windows 文件关联（双击 `.json` / `.jsonl` / `.ndjson` / `.geojson` 直接打开）、单实例窗口前置唤起、原生 OS 拖放保留真实磁盘路径、原生中文化系统菜单与剪贴板。
 
-### 2. 🌲 四大多维专业视图
-- **Tree View (树形视图 + 节点检查器)**：
-  - 类型徽章、层级一键展开（L1 / L2 / L3 / 智能全展开 / 全折叠）以及任意节点的 **子树展开/折叠**。
-  - **完整键盘导航**（`↑`/`↓`/`←`/`→`/`Enter`/`Space`/`Cmd+C`）。
-  - **右侧节点详情检查器 (Node Inspector)**：查看超长字符串完整值，自动识别 **内嵌 JSON 字符串**（一键解析并在新标签页打开）、**JWT Token 解码**、**Unix/ISO 时间戳转本地时间**、**URL 外链**与 **颜色色块预览**。
-  - 悬浮 & 右键菜单：复制格式化/压缩/含键名 JSON、复制 Value/Key/JSONPath/JS 访问路径、以此路径为根过滤、**右键任意数组节点直接在表格视图中打开**。
-  - 底部稳定面包屑导航，点击即可精确定位节点。
-- **Table View (多维表格视图)**：
-  - **递归发现嵌套数组**（自动识别如 `$.data.items` 等常见接口返回结构）。
-  - **真分页浏览**：支持 200 ~ 5,000 行/页切换，不再静默截断超长数组；支持导出全量数组数据。
-  - **嵌套对象列扁平化 (`扁平化列`)**：将 `device.os`、`geo.city` 等嵌套对象自动展开为独立可排序、可过滤、可导出的表格列。
-  - 3 态智能排序（升序 / 降序 / 还原）、列搜索与批量显隐、全单元格悬浮复制、行详情抽屉（支持在新标签页打开该行），导出 CSV 自动遵循当前可见列并附带 UTF-8 BOM（Excel 打开中文不乱码）。
-- **Raw View (离线内置 Monaco 代码编辑器)**：
-  - **100% 离线本地打包 Monaco Editor & JSON Worker**，无需外网 CDN，离线秒开。
-  - 支持缩进配置（2 空格 / 4 空格 / Tab）、压缩、**递归键名排序 (A→Z / Z→A)**、**宽松 JSON 智能修复**（去注释/去尾逗号/修单引号与无引号键/转 Python 字面量/解包转义 JSON）、转义/还原、一键折叠/展开与自动换行切换。
-  - 实时语法校验徽章（点击直接跳转错误行/列）、**直接保存 (`Cmd+S`) / 另存为 (`Cmd+Shift+S`)** 以及立即同步视图。
-- **Stats & Schema (结构分析与代码生成)**：
-  - 统计文件大小、节点总数、**独立键名数与总出现次数**、最大嵌套深度（支持点击跳转最深路径）与解析耗时。
-  - 数据类型占比分布、可点击顶层字段、**结构热点路径 (Hotspots)** 与 **字段完整度画像表 (Field Profile)**。
-  - **内置代码与 Schema 生成器**：一键推导并复制/导出 **TypeScript Interface**、**JSON Schema (Draft-07)** 与 **Go Struct**。
+### 2. 🔄 GitHub Releases 版本检测与自动更新
+- **启动静默检测 + 手动检查**：应用启动 3 秒后自动检测 GitHub Releases 最新版本（可在更新弹窗中关闭或「跳过此版本」），亦可随时通过顶部菜单栏 `检查更新...`、底栏状态栏或 `关于` 弹窗触发。
+- **双模式更新引擎 (`src-tauri/src/updater.rs`)**：
+  - **签名自动更新模式（主链路）**：接入官方 `tauri-plugin-updater`，拉取 `https://github.com/945967063/json-pro/releases/latest/download/latest.json`，完成 Ed25519 数字签名校验、实时进度条下载、原地安装并一键重启生效。
+  - **GitHub Releases API 兜底模式**：即使手工上传了未附带签名清单的 Release，也可自动识别新版本号、展示 Release Notes，并精准匹配当前平台（macOS ARM64/x64 `.dmg` 或 Windows `-setup.exe`）提供一键下载入口。
 
-### 3. 🔍 高级检索、JSONPath 与便捷导入
-- **关键词检索**：防抖异步搜索，支持区分大小写 (`Aa`)、正则 (`.*`)、Key/Val 范围过滤以及 **「仅匹配」分支过滤模式**（隐藏无关节点）。
-- **JSONPath 引擎**：基于当前文档动态生成智能预设、自动保存历史查询记录；过滤生效时顶部常驻醒目过滤条，且与 **表格视图自动联动**。
-- **极速导入体验**：支持 **一键粘贴剪贴板 JSON (`Cmd+Shift+V`)**、**从远程 URL 加载**、**多文件同时打开/拖拽**（带拖放遮罩提示）、**最近打开文件历史** 以及报错横幅一键智能修复。
+### 3. 🌲 四大多维专业视图与开发提效工具
+- **Tree View（虚拟树 + 节点检查器）**：60fps 虚拟滚动、超长数组自动分块、完整键盘导航（`↑/↓/←/→/Space/Cmd+C`）、右侧节点详情检查器自动识别内嵌 JSON、JWT 解码、时间戳转本地时间、颜色色块与 URL 外链。
+- **Table View（多维分页表格）**：递归发现嵌套数组、嵌套对象列扁平化、200~5,000 行真分页、3 态排序、行详情抽屉及带 UTF-8 BOM 的 CSV 导出。
+- **Raw View（100% 离线 Monaco 代码编辑器）**：内置本地 Monaco Worker 无需外网 CDN、宽松 JSON 智能修复、递归键名排序、格式化/压缩/转义及直接保存回磁盘。
+- **Stats & Schema**：结构热点路径、字段完整度画像，一键生成 **TypeScript Interface / JSON Schema (Draft-07) / Go Struct**。
 
 ---
 
@@ -57,26 +42,74 @@
 | `Cmd/Ctrl + E` | 打开导出弹窗 (JSON / Minified / CSV / JSONL) |
 | `Cmd/Ctrl + W` | 关闭当前标签页（亦支持鼠标中键关闭与标签右键菜单） |
 | `Cmd/Ctrl + F` | 聚焦搜索栏（代码视图下调用 Monaco 内置查找） |
-| `Cmd/Ctrl + 1~4` | 切换 🌲 树形 / 📊 表格 / 📝 代码 / 📈 统计与 Schema 视图 |
+| `Cmd/Ctrl + 1~4` | 切换 树形 / 表格 / 代码 / 统计与 Schema 视图 |
 | `Cmd/Ctrl + /` | 打开 / 关闭快捷键指南弹窗 |
-| `↑ / ↓ / ← / → / Space` | 树形视图键盘导航与开关右侧节点检查器 |
 
 ---
 
-## 🛠️ 安装与运行指南
+## 🛠️ 本地开发与打包指南
 
-### 1. 本地开发调试
-```bash
-npm run dev
-```
+### 环境依赖
+- **Node.js** `>= 20`
+- **Rust** `>= 1.80`（推荐通过 [rustup](https://rustup.rs/) 安装最新 stable）
+- **macOS**：Xcode Command Line Tools (`xcode-select --install`)
+- **Windows**：Visual Studio C++ Build Tools + WebView2（Windows 10/11 默认内置）
 
-### 2. 编译生产代码
-```bash
-npm run build
-```
+### 常用命令
 
-### 3. 打包原生桌面安装包 (.dmg / .exe / .AppImage)
 ```bash
+# 安装前端依赖
+npm install
+
+# 启动桌面应用开发调试模式（热重载 Vite + Rust Tauri）
+npm run app:dev
+
+# 仅运行 Rust 单元测试 / 编译检查
+npm run rust:test
+npm run rust:check
+
+# 打包当前系统安装包（输出在 src-tauri/target/release/bundle/）
 npm run app:build
+
+# 指定打包 macOS (.dmg + .app) 或 Windows (NSIS .exe)
+npm run app:mac
+npm run app:win
 ```
-打包产物将输出至 `release/` 目录下。
+
+---
+
+## 🚀 GitHub 自动打包与自动更新发布指南
+
+项目已内置 `.github/workflows/release.yml`，推送 `v*` 标签即可在 GitHub Actions 上自动并行构建 **macOS (Apple Silicon + Intel)** 与 **Windows (x64)** 安装包，生成签名文件与 `latest.json` 并原子发布到 GitHub Releases。
+
+### 第一步：生成自动更新签名密钥（仅首次配置）
+
+```bash
+npx tauri signer generate -w ~/.tauri/json-pro.key
+```
+
+执行后会生成私钥文件 `~/.tauri/json-pro.key` 和公钥 `~/.tauri/json-pro.key.pub`：
+1. **配置公钥（任选其一）**：
+   - 方式 A：将公钥内容填入 `src-tauri/tauri.conf.json` 中的 `plugins.updater.pubkey` 字段；
+   - 方式 B：在 GitHub 仓库 `Settings -> Secrets and variables -> Actions -> Variables` 中新增变量 `TAURI_UPDATER_PUBKEY`。
+2. **配置私钥 Secret**：
+   - 在 GitHub 仓库 `Settings -> Secrets and variables -> Actions -> Secrets` 中新增：
+     - `TAURI_SIGNING_PRIVATE_KEY`：`~/.tauri/json-pro.key` 文件的完整内容
+     - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`：生成密钥时设置的密码（若未设密码可留空）
+
+> 注意：请勿将私钥文件提交到 Git 仓库（`.gitignore` 已自动排除 `*.key`）。即使暂未配置私钥，推送标签仍可自动打包并上传 `.dmg` 与 `-setup.exe`，桌面端会通过 GitHub Releases API 兜底检测到新版本并引导下载。
+
+### 第二步：同步版本号并推送标签发布
+
+```bash
+# 1. 一键同步更新 package.json / src-tauri/Cargo.toml / src-tauri/tauri.conf.json 版本号
+npm run release:bump -- 1.0.1
+
+# 2. 提交并推送 Git 标签，自动触发 GitHub Actions 跨平台构建与发布
+git add package.json src-tauri/Cargo.toml src-tauri/tauri.conf.json
+git commit -m "chore(release): v1.0.1"
+git tag v1.0.1
+git push origin main --tags
+```
+
+GitHub Actions 会在 macOS Apple Silicon、macOS Intel 与 Windows x64 全部构建上传完成后自动发布正式 Release，已安装的客户端即可检测到 `v1.0.1` 并完成应用内自动更新。

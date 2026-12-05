@@ -1,72 +1,44 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
-import electron from 'vite-plugin-electron'
-import renderer from 'vite-plugin-electron-renderer'
 import path from 'path'
 
-// https://vitejs.dev/config/
-export default defineConfig(({ mode }) => {
-  const isElectron = process.env.IS_ELECTRON !== 'false'
+const host = process.env.TAURI_DEV_HOST
 
-  return {
-    resolve: {
-      alias: {
-        '@': path.resolve(__dirname, './src'),
-      },
+// https://vitejs.dev/config/
+export default defineConfig(() => ({
+  clearScreen: false,
+  resolve: {
+    alias: {
+      '@': path.resolve(__dirname, './src'),
     },
-    plugins: [
-      react(),
-      electron([
-        {
-          // Main-Process entry file of the Electron App.
-          entry: 'electron/main.ts',
-          vite: {
-            build: {
-              outDir: 'dist-electron',
-              rollupOptions: {
-                external: ['electron'],
-              },
-            },
-          },
-        },
-        {
-          entry: 'electron/preload.ts',
-          onstart(options) {
-            options.reload()
-          },
-          vite: {
-            build: {
-              outDir: 'dist-electron',
-              lib: {
-                // Electron loads the preload script with the CommonJS loader.
-                // Keep this explicit because the project itself is an ES module.
-                formats: ['cjs'],
-              },
-              rollupOptions: {
-                external: ['electron'],
-                output: {
-                  format: 'cjs',
-                  entryFileNames: '[name].cjs',
-                  exports: 'auto',
-                },
-              },
-            },
-          },
-        },
-      ]),
-      renderer(),
-    ],
-    server: {
-      port: 5173,
+  },
+  plugins: [react()],
+  server: {
+    port: 5173,
+    strictPort: true,
+    host: host || false,
+    hmr: host
+      ? {
+          protocol: 'ws',
+          host,
+          port: 5174,
+        }
+      : undefined,
+    watch: {
+      ignored: ['**/src-tauri/**'],
     },
-    worker: {
-      format: 'es',
-    },
-    build: {
-      outDir: 'dist',
-      emptyOutDir: true,
-      target: 'esnext',
-      chunkSizeWarningLimit: 2000,
-    }
-  }
-})
+  },
+  worker: {
+    format: 'es',
+  },
+  envPrefix: ['VITE_', 'TAURI_ENV_*'],
+  build: {
+    outDir: 'dist',
+    emptyOutDir: true,
+    // Tauri supports Chromium (Windows WebView2) and Safari (macOS WKWebView)
+    target: process.env.TAURI_ENV_PLATFORM === 'windows' ? 'chrome105' : 'safari15',
+    minify: !process.env.TAURI_ENV_DEBUG ? 'esbuild' : false,
+    sourcemap: Boolean(process.env.TAURI_ENV_DEBUG),
+    chunkSizeWarningLimit: 2000,
+  },
+}))

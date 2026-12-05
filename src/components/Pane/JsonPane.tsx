@@ -6,6 +6,7 @@ import { VirtualJsonTree } from '../TreeView/VirtualJsonTree'
 import { JsonTableView } from '../TableView/JsonTableView'
 import { JsonStatsView } from '../StatsView/JsonStatsView'
 import { LargeJsonTree } from '../LargeJsonView/LargeJsonTree'
+import { desktopApi } from '../../services/desktopApi'
 
 // Code splitting / Lazy Loading for heavy components
 const MonacoJsonEditor = React.lazy(() =>
@@ -266,7 +267,7 @@ export const JsonPaneComponent: React.FC<JsonPaneProps> = ({
                     value={tab.rawText}
                     isJsonL={tab.isJsonL}
                     isDirty={tab.isDirty}
-                    canSaveDirect={Boolean(tab.filePath && window.electronAPI)}
+                    canSaveDirect={Boolean(tab.filePath && desktopApi.isDesktop())}
                     cursorTarget={tab.editorCursorTarget}
                     onChange={onEditorChange}
                     onApply={onApplyEditor}

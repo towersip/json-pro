@@ -1,19 +1,33 @@
 import React, { useState, useEffect } from 'react'
-import { X, Zap, CheckCircle2, Monitor } from 'lucide-react'
-import { SystemInfo } from '../../../electron/preload'
+import { X, Zap, CheckCircle2, Monitor, RefreshCw, ExternalLink } from 'lucide-react'
+import { desktopApi, SystemInfo } from '../../services/desktopApi'
 import { AppLogo } from '../Common/AppLogo'
 
 interface AboutModalProps {
   isOpen: boolean
   onClose: () => void
+  onCheckUpdates?: () => void
+  hasAvailableUpdate?: boolean
+  latestVersion?: string
 }
 
-export const AboutModal: React.FC<AboutModalProps> = ({ isOpen, onClose }) => {
+export const AboutModal: React.FC<AboutModalProps> = ({
+  isOpen,
+  onClose,
+  onCheckUpdates,
+  hasAvailableUpdate = false,
+  latestVersion,
+}) => {
   const [sysInfo, setSysInfo] = useState<SystemInfo | null>(null)
 
   useEffect(() => {
-    if (isOpen && window.electronAPI?.getSystemInfo) {
-      window.electronAPI.getSystemInfo().then(setSysInfo).catch(() => {})
+    if (isOpen && desktopApi.isDesktop()) {
+      desktopApi
+        .getSystemInfo()
+        .then((info) => {
+          if (info) setSysInfo(info)
+        })
+        .catch(() => {})
     }
   }, [isOpen])
 
@@ -28,16 +42,18 @@ export const AboutModal: React.FC<AboutModalProps> = ({ isOpen, onClose }) => {
 
   if (!isOpen) return null
 
-  const isMac = sysInfo?.platform === 'darwin' || (!sysInfo && /Mac|Macintosh/i.test(navigator.userAgent))
-  const isWindows = sysInfo?.platform === 'win32' || (!sysInfo && /Windows|Win32/i.test(navigator.userAgent))
-  const isLinux = sysInfo?.platform === 'linux' || (!sysInfo && /Linux/i.test(navigator.userAgent))
+  const isMac = sysInfo?.platform === 'darwin' || (!sysInfo && desktopApi.isMac())
+  const isWindows = sysInfo?.platform === 'win32' || (!sysInfo && desktopApi.isWindows())
+  const archLabel = sysInfo?.arch ? ` (${sysInfo.arch})` : ''
   const platformName = isMac
-    ? 'macOS (Universal)'
+    ? `macOS${archLabel || ' (Apple Silicon / Intel)'}`
     : isWindows
-    ? 'Windows (x64/ARM)'
-    : isLinux
-    ? 'Linux (Desktop)'
+    ? `Windows${archLabel || ' (x64 / ARM64)'}`
+    : sysInfo?.platform
+    ? `${sysInfo.platform}${archLabel}`
     : 'Web Browser'
+
+  const appVersion = sysInfo?.appVersion || '1.0.0'
 
   return (
     <div
@@ -65,11 +81,11 @@ export const AboutModal: React.FC<AboutModalProps> = ({ isOpen, onClose }) => {
           <h2 className="text-xl font-black text-gray-900 dark:text-white mt-3.5 tracking-tight flex items-center space-x-1.5">
             <span>JSON Pro</span>
             <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/30">
-              v1.0.0 Pro
+              v{appVersion} Rust
             </span>
           </h2>
           <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 font-medium text-center">
-            全平台高性能大文件 JSON 查看器与多维结构分析套件
+            基于 Rust + Tauri v2 的跨平台高性能大文件 JSON 查看与分析套件
           </p>
         </div>
 
@@ -79,7 +95,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({ isOpen, onClose }) => {
           <div className="grid grid-cols-2 gap-2">
             <div className="flex items-center space-x-2 p-2.5 rounded-xl bg-gray-50 dark:bg-[#18181b] border border-gray-200 dark:border-[#2d2d34]">
               <Monitor className="w-4 h-4 text-sky-500 flex-shrink-0" />
-              <div>
+              <div className="min-w-0">
                 <div className="text-[10px] text-gray-400 dark:text-gray-500 font-medium">运行平台</div>
                 <div className="text-xs font-semibold text-gray-800 dark:text-gray-200 truncate">{platformName}</div>
               </div>
@@ -87,9 +103,11 @@ export const AboutModal: React.FC<AboutModalProps> = ({ isOpen, onClose }) => {
 
             <div className="flex items-center space-x-2 p-2.5 rounded-xl bg-gray-50 dark:bg-[#18181b] border border-gray-200 dark:border-[#2d2d34]">
               <Zap className="w-4 h-4 text-amber-500 flex-shrink-0" />
-              <div>
+              <div className="min-w-0">
                 <div className="text-[10px] text-gray-400 dark:text-gray-500 font-medium">解析引擎</div>
-                <div className="text-xs font-semibold text-gray-800 dark:text-gray-200">Web Worker + 磁盘流扫</div>
+                <div className="text-xs font-semibold text-gray-800 dark:text-gray-200 truncate">
+                  Rust 原生流扫 + Worker
+                </div>
               </div>
             </div>
           </div>
@@ -99,7 +117,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({ isOpen, onClose }) => {
             <div className="flex items-start space-x-2 text-gray-600 dark:text-gray-300">
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 mt-0.5 flex-shrink-0" />
               <span>
-                <strong>1GB+ 大文件按需与流式搜索</strong>：磁盘字节窗口扫描 + 60fps 虚拟滚动
+                <strong>Rust 原生 1GB+ 流式引擎</strong>：4MB 磁盘滑窗扫描 + 正则流式检索 + 极低内存占用
               </span>
             </div>
             <div className="flex items-start space-x-2 text-gray-600 dark:text-gray-300">
@@ -111,7 +129,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({ isOpen, onClose }) => {
             <div className="flex items-start space-x-2 text-gray-600 dark:text-gray-300">
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 mt-0.5 flex-shrink-0" />
               <span>
-                <strong>开发提效工具箱</strong>：一键粘贴/URL 导入、智能修复宽松 JSON、键名排序、TS/Go/Schema 自动生成
+                <strong>GitHub 自动更新</strong>：启动静默检测 GitHub Releases 新版本，支持签名校验与一键升级重启
               </span>
             </div>
           </div>
@@ -121,15 +139,40 @@ export const AboutModal: React.FC<AboutModalProps> = ({ isOpen, onClose }) => {
             <div className="flex justify-between">
               <span>Runtime</span>
               <span className="text-gray-700 dark:text-gray-300">
-                {sysInfo ? `Electron ${sysInfo.electronVersion} · Node ${sysInfo.nodeVersion}` : 'Browser / Web Engine'}
+                {sysInfo ? sysInfo.runtime : 'Browser / Web Engine'}
               </span>
             </div>
             <div className="flex justify-between">
               <span>Engine</span>
               <span className="text-gray-700 dark:text-gray-300">
-                {sysInfo ? `Chromium ${sysInfo.chromeVersion} · V8 ${sysInfo.v8Version}` : 'Chromium / Web Worker'}
+                {sysInfo ? sysInfo.engine : 'Web Worker / Browser'}
               </span>
             </div>
+          </div>
+
+          {/* Update & GitHub quick actions */}
+          <div className="flex items-center justify-between gap-2">
+            {onCheckUpdates && (
+              <button
+                onClick={() => {
+                  onClose()
+                  onCheckUpdates()
+                }}
+                className="flex-1 flex items-center justify-center space-x-1.5 px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 dark:bg-[#27272e] dark:hover:bg-[#32323c] text-gray-800 dark:text-gray-200 border border-gray-200 dark:border-[#383844] font-medium transition-colors"
+              >
+                <RefreshCw className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
+                <span>
+                  {hasAvailableUpdate && latestVersion ? `更新至 v${latestVersion}` : '检查更新'}
+                </span>
+              </button>
+            )}
+            <button
+              onClick={() => void desktopApi.openExternal('https://github.com/945967063/json-pro')}
+              className="flex-1 flex items-center justify-center space-x-1.5 px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 dark:bg-[#27272e] dark:hover:bg-[#32323c] text-gray-800 dark:text-gray-200 border border-gray-200 dark:border-[#383844] font-medium transition-colors"
+            >
+              <ExternalLink className="w-3.5 h-3.5 text-gray-500" />
+              <span>GitHub 主页</span>
+            </button>
           </div>
         </div>
 

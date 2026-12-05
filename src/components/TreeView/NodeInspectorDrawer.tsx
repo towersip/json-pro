@@ -17,6 +17,7 @@ import { NodeCopyMode, VirtualTreeNode } from '../../types'
 import { TypeBadge } from '../Common/TypeBadge'
 import { analyzePrimitiveValue, toJsAccessorPath } from '../../services/jsonUtils'
 import { copyTextToClipboard } from '../../services/fileService'
+import { desktopApi } from '../../services/desktopApi'
 
 interface NodeInspectorDrawerProps {
   node: VirtualTreeNode | null
@@ -114,11 +115,7 @@ export const NodeInspectorDrawer: React.FC<NodeInspectorDrawerProps> = ({
   }
 
   const openExternal = (url: string) => {
-    if (window.electronAPI?.openExternal) {
-      void window.electronAPI.openExternal(url)
-    } else {
-      window.open(url, '_blank', 'noopener,noreferrer')
-    }
+    void desktopApi.openExternal(url)
   }
 
   return (

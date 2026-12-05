@@ -3,8 +3,8 @@
  *
  * The scanner deliberately never builds a document-wide JavaScript value. It
  * only reads small byte windows and returns offsets for the requested level.
- * The same implementation is used by Electron's main process and the browser
- * File API so the large-file contract stays identical in both environments.
+ * Browser File API fallback implementation matching the native Rust engine in
+ * `src-tauri/src/large_json.rs` so large-file contracts stay identical across Desktop and Web.
  */
 
 export type LargeJsonValueType = 'object' | 'array' | 'string' | 'number' | 'boolean' | 'null'

@@ -24,10 +24,12 @@ import {
   Files,
   ShieldCheck,
   Save,
+  ArrowUpCircle,
 } from 'lucide-react'
 import { RecentFileItem, TabItem, ViewMode } from '../../types'
 import { ThemeMode, AccentColor, ACCENT_PALETTES } from '../../hooks/useTheme'
 import { formatFileSize } from '../../services/fileService'
+import { desktopApi } from '../../services/desktopApi'
 import { AppLogo } from '../Common/AppLogo'
 
 interface HeaderProps {
@@ -57,6 +59,8 @@ interface HeaderProps {
   onSetTheme: (theme: ThemeMode) => void
   onSetAccent: (accent: AccentColor) => void
   onOpenAbout?: () => void
+  availableUpdateVersion?: string | null
+  onOpenUpdates?: () => void
 }
 
 export const HeaderComponent: React.FC<HeaderProps> = ({
@@ -86,16 +90,17 @@ export const HeaderComponent: React.FC<HeaderProps> = ({
   onSetTheme,
   onSetAccent,
   onOpenAbout,
+  availableUpdateVersion,
+  onOpenUpdates,
 }) => {
   const [openMenu, setOpenMenu] = useState<'none' | 'theme' | 'palette' | 'recent'>('none')
   const [tabContextMenu, setTabContextMenu] = useState<{ x: number; y: number; tab: TabItem } | null>(null)
   const menusContainerRef = useRef<HTMLDivElement>(null)
 
   const activeTab = tabs.find((t) => t.id === activeTabId)
-  const isElectronMac = typeof window !== 'undefined' && Boolean(window.electronAPI?.isMac)
-  const isMac =
-    typeof window !== 'undefined' &&
-    (isElectronMac || /Mac|Macintosh|Apple/i.test(navigator.userAgent || ''))
+  const isDesktop = desktopApi.isDesktop()
+  const isDesktopMac = desktopApi.isDesktopMac()
+  const isMac = desktopApi.isMac()
 
   // Close header popovers on outside click or Escape
   useEffect(() => {
@@ -135,12 +140,20 @@ export const HeaderComponent: React.FC<HeaderProps> = ({
     <header className="flex flex-col border-b border-gray-200 dark:border-[#2d2d30] bg-[#f8f9fa] dark:bg-[#1e1e20] select-none transition-colors">
       {/* Top Window Drag Bar / Tabs Row */}
       <div
+        data-tauri-drag-region
+        onDoubleClick={(e) => {
+          if (e.target === e.currentTarget && isDesktop) {
+            void desktopApi.maximizeWindow()
+          }
+        }}
         className="flex items-center h-11 px-2 border-b border-gray-200 dark:border-[#2a2a2e] justify-between relative"
-        style={{ WebkitAppRegion: 'drag' } as any}
       >
-        {/* Left: macOS Electron Traffic lights spacing & Tabs */}
-        <div className="flex min-w-0 flex-1 items-center space-x-1.5 overflow-x-auto no-scrollbar z-10 pr-2">
-          {isElectronMac && <div className="w-20 flex-shrink-0" />}
+        {/* Left: macOS Traffic lights spacing & Tabs */}
+        <div
+          data-tauri-drag-region
+          className="flex min-w-0 flex-1 items-center space-x-1.5 overflow-x-auto no-scrollbar z-10 pr-2"
+        >
+          {isDesktopMac && <div data-tauri-drag-region className="w-[76px] h-full flex-shrink-0" />}
 
           {tabs.map((tab) => {
             const isActive = tab.id === activeTabId
@@ -163,7 +176,6 @@ export const HeaderComponent: React.FC<HeaderProps> = ({
                   setTabContextMenu({ x, y, tab })
                 }}
                 title={tab.filePath || tab.title}
-                style={{ WebkitAppRegion: 'no-drag' } as any}
                 className={`group flex flex-shrink-0 items-center h-8 px-2.5 rounded-lg text-xs font-medium whitespace-nowrap cursor-pointer transition-all border ${
                   isActive
                     ? 'bg-white text-gray-900 border-gray-300 dark:bg-[#28282c] dark:text-white dark:border-[#3c3c44] shadow-sm'
@@ -212,19 +224,32 @@ export const HeaderComponent: React.FC<HeaderProps> = ({
           <button
             onClick={onNewTab}
             title="新建空白标签 (⌘T)"
-            style={{ WebkitAppRegion: 'no-drag' } as any}
             className="flex flex-shrink-0 items-center justify-center w-7 h-7 rounded-lg text-gray-500 hover:text-gray-900 hover:bg-gray-200/60 dark:text-gray-400 dark:hover:text-gray-200 dark:hover:bg-[#28282c] transition-colors"
           >
             <Plus className="w-4 h-4" />
           </button>
+
+          {/* Draggable flexible spacer between tabs and actions */}
+          <div data-tauri-drag-region className="flex-1 min-w-[24px] h-8" />
         </div>
 
         {/* Right: Quick Actions, Recent, Palette & Theme */}
         <div
           ref={menusContainerRef}
           className="flex flex-shrink-0 items-center space-x-1.5 z-10"
-          style={{ WebkitAppRegion: 'no-drag' } as any}
         >
+          {/* Update Available Pill */}
+          {availableUpdateVersion && onOpenUpdates && (
+            <button
+              onClick={onOpenUpdates}
+              title={`发现新版本 v${availableUpdateVersion}，点击查看更新日志并一键升级`}
+              className="flex items-center space-x-1 px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-700 dark:text-emerald-300 text-xs font-semibold transition-colors border border-emerald-500/35"
+            >
+              <ArrowUpCircle className="w-3.5 h-3.5 text-emerald-500" />
+              <span className="hidden xl:inline">更新 v{availableUpdateVersion}</span>
+              <span className="xl:hidden">更新</span>
+            </button>
+          )}
           {/* Quick Paste JSON Button */}
           <button
             onClick={onQuickPasteJson}
@@ -612,7 +637,7 @@ export const HeaderComponent: React.FC<HeaderProps> = ({
                 <span>从磁盘重新加载</span>
               </button>
 
-              {window.electronAPI && (
+              {isDesktop && (
                 <button
                   onClick={() => {
                     onRevealTabInFolder(tabContextMenu.tab.filePath!)

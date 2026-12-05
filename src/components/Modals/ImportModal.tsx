@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { X, ClipboardPaste, Globe, Loader2, Sparkles, AlertCircle, Wrench } from 'lucide-react'
 import { readTextFromClipboard } from '../../services/fileService'
+import { desktopApi } from '../../services/desktopApi'
 import { looksLikeJsonLines, repairJsonString, tryUnwrapEscapedJson } from '../../services/jsonUtils'
 
 interface ImportModalProps {
@@ -103,17 +104,27 @@ export const ImportModal: React.FC<ImportModalProps> = ({
     setLoading(true)
     setError(null)
     try {
-      const headers: Record<string, string> = {
-        Accept: 'application/json, application/x-ndjson, text/plain, */*',
+      let text = ''
+      if (desktopApi.isDesktop()) {
+        // Use native Rust reqwest client to bypass browser CORS restrictions
+        const res = await desktopApi.fetchRemoteUrl(trimmed, authHeader)
+        if (!res.success || res.content === undefined) {
+          throw new Error(res.error || '请求远程 JSON 失败')
+        }
+        text = res.content
+      } else {
+        const headers: Record<string, string> = {
+          Accept: 'application/json, application/x-ndjson, text/plain, */*',
+        }
+        if (authHeader.trim()) {
+          headers.Authorization = authHeader.trim()
+        }
+        const response = await fetch(trimmed, { headers })
+        if (!response.ok) {
+          throw new Error(`请求失败: HTTP ${response.status} ${response.statusText}`)
+        }
+        text = await response.text()
       }
-      if (authHeader.trim()) {
-        headers.Authorization = authHeader.trim()
-      }
-      const response = await fetch(trimmed, { headers })
-      if (!response.ok) {
-        throw new Error(`请求失败: HTTP ${response.status} ${response.statusText}`)
-      }
-      const text = await response.text()
       if (!text.trim()) {
         throw new Error('接口返回内容为空')
       }

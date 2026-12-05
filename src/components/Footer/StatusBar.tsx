@@ -1,25 +1,29 @@
 import React from 'react'
-import { CheckCircle2, Keyboard, RefreshCw } from 'lucide-react'
+import { CheckCircle2, Keyboard, RefreshCw, ArrowUpCircle } from 'lucide-react'
 import { TabItem } from '../../types'
 import { formatFileSize } from '../../services/fileService'
+import { desktopApi } from '../../services/desktopApi'
 import { AppLogo } from '../Common/AppLogo'
 
 interface StatusBarProps {
   activeTab?: TabItem
+  availableUpdateVersion?: string | null
   onToggleJsonLMode?: () => void
   onOpenShortcuts: () => void
+  onOpenUpdates: () => void
   onOpenAbout: () => void
 }
 
 export const StatusBarComponent: React.FC<StatusBarProps> = ({
   activeTab,
+  availableUpdateVersion,
   onToggleJsonLMode,
   onOpenShortcuts,
+  onOpenUpdates,
   onOpenAbout,
 }) => {
-  const isMac =
-    typeof window !== 'undefined' &&
-    (!!window.electronAPI?.isMac || /Mac|Macintosh|Apple/i.test(navigator.userAgent || ''))
+  const isMac = desktopApi.isMac()
+  const isDesktop = desktopApi.isDesktop()
   const modKey = isMac ? '⌘' : 'Ctrl+'
 
   return (
@@ -117,8 +121,37 @@ export const StatusBarComponent: React.FC<StatusBarProps> = ({
 
         <div className="hidden md:flex items-center space-x-1 text-[10px] text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20">
           <CheckCircle2 className="w-2.5 h-2.5" />
-          <span>{activeTab?.isLargeFile ? '磁盘流式引擎' : 'Worker 引擎就绪'}</span>
+          <span>
+            {activeTab?.isLargeFile
+              ? isDesktop
+                ? 'Rust 流式引擎'
+                : '磁盘流式引擎'
+              : isDesktop
+              ? 'Rust + Worker 就绪'
+              : 'Worker 引擎就绪'}
+          </span>
         </div>
+
+        {isDesktop && (
+          <button
+            onClick={onOpenUpdates}
+            className={`flex items-center space-x-1 transition-colors font-sans text-[10px] ${
+              availableUpdateVersion
+                ? 'text-emerald-600 dark:text-emerald-400 font-semibold hover:underline'
+                : 'text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'
+            }`}
+            title={
+              availableUpdateVersion
+                ? `发现新版本 v${availableUpdateVersion}，点击更新`
+                : '检查 GitHub 最新版本更新'
+            }
+          >
+            <ArrowUpCircle className="w-3 h-3" />
+            <span className="hidden sm:inline">
+              {availableUpdateVersion ? `新版本 v${availableUpdateVersion}` : '检查更新'}
+            </span>
+          </button>
+        )}
 
         <button
           onClick={onOpenAbout}
