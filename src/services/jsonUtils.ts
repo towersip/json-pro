@@ -259,12 +259,8 @@ export function looksLikeJsonLines(rawText: string): boolean {
 
     checkedLines++
     try {
-      const parsed = JSON.parse(line)
-      if (parsed !== null && typeof parsed === 'object') {
-        validLines++
-      } else if (checkedLines <= 3) {
-        validLines++
-      }
+      JSON.parse(line)
+      validLines++
     } catch {
       return false
     }
@@ -299,7 +295,9 @@ export function tryUnwrapEscapedJson(rawText: string): string | null {
   // Case 2: Raw escaped JSON without outer quotes: {\"a\": 1}
   if ((trimmed.startsWith('{\\"') || trimmed.startsWith('[{\\"')) && trimmed.includes('\\"')) {
     try {
-      const unescaped = JSON.parse(`"${trimmed.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`)
+      // Treat the raw escaped payload as a JSON string body directly (escaping raw newlines/CRs if any)
+      const normalizedBody = trimmed.replace(/\r/g, '\\r').replace(/\n/g, '\\n')
+      const unescaped = JSON.parse(`"${normalizedBody}"`)
       if (typeof unescaped === 'string') {
         const parsed = JSON.parse(unescaped)
         return JSON.stringify(parsed, null, 2)
@@ -397,6 +395,11 @@ export function repairJsonString(rawText: string, indent: string | number = 2): 
           i++
           continue
         }
+        if (sc === '\t') {
+          out += '\\t'
+          i++
+          continue
+        }
         out += sc
         i++
         if (sc === '"') break
@@ -439,6 +442,11 @@ export function repairJsonString(rawText: string, indent: string | number = 2): 
           i++
           continue
         }
+        if (sc === '\t') {
+          out += '\\t'
+          i++
+          continue
+        }
         if (sc === "'") {
           out += '"'
           i++
@@ -465,6 +473,18 @@ export function repairJsonString(rawText: string, indent: string | number = 2): 
       while (i < n && !(trimmed[i] === '*' && trimmed[i + 1] === '/')) i++
       i += 2
       continue
+    }
+
+    // Signed special JS/Python numeric literals: -Infinity, +Infinity, -NaN
+    if ((ch === '-' || ch === '+') && (trimmed.startsWith('Infinity', i + 1) || trimmed.startsWith('NaN', i + 1))) {
+      const litLen = trimmed.startsWith('Infinity', i + 1) ? 8 : 3
+      const after = trimmed[i + 1 + litLen]
+      if (!after || !/[A-Za-z0-9_$]/.test(after)) {
+        out += 'null'
+        replacedLiterals = true
+        i += 1 + litLen
+        continue
+      }
     }
 
     // Identifiers outside strings: True/False/None/undefined/NaN/Infinity or unquoted keys
@@ -504,6 +524,13 @@ export function repairJsonString(rawText: string, indent: string | number = 2): 
   if (strippedComments) changes.push('移除注释')
   if (normalizedQuotes) changes.push('规范键名与引号')
   if (replacedLiterals) changes.push('替换 Python/JS 特殊字面量')
+
+  // Strip optional trailing semicolon (e.g. JS object literal pasted with `;`)
+  const withoutTrailingSemicolon = out.replace(/;\s*$/, '')
+  if (withoutTrailingSemicolon !== out) {
+    changes.push('移除末尾分号')
+    out = withoutTrailingSemicolon
+  }
 
   // Remove trailing commas outside strings: , followed by whitespace and } or ]
   const withoutTrailingCommas = removeTrailingCommas(out)
@@ -725,6 +752,13 @@ export function unescapeJsonText(rawText: string): { ok: boolean; text: string; 
  */
 export function toJsAccessorPath(jsonPath: string, rootVar = 'data'): string {
   if (!jsonPath || jsonPath === '$') return rootVar
+  const chunkMatch = /^(.*)\[(\d+)\.\.(\d+)\]$/.exec(jsonPath)
+  if (chunkMatch) {
+    const base = toJsAccessorPath(chunkMatch[1] || '$', rootVar)
+    const start = Number(chunkMatch[2])
+    const end = Number(chunkMatch[3]) + 1
+    return `${base}.slice(${start}, ${end})`
+  }
   return jsonPath.replace(/^\$/, rootVar)
 }
 
@@ -837,7 +871,10 @@ export function analyzePrimitiveValue(value: unknown): SmartValueInsights {
   }
 
   // Hex / RGB color detection
-  if (/^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(trimmed) || /^rgba?\(\s*\d+\s*,\s*\d+\s*,\s*\d+/i.test(trimmed)) {
+  if (
+    /^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(trimmed) ||
+    /^rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)$/i.test(trimmed)
+  ) {
     insights.color = trimmed
   }
 
@@ -860,7 +897,14 @@ export function analyzePrimitiveValue(value: unknown): SmartValueInsights {
       try {
         const header = JSON.parse(headerRaw)
         const payload = JSON.parse(payloadRaw)
-        if (header && typeof header === 'object' && payload && typeof payload === 'object') {
+        if (
+          header &&
+          typeof header === 'object' &&
+          !Array.isArray(header) &&
+          payload &&
+          typeof payload === 'object' &&
+          !Array.isArray(payload)
+        ) {
           insights.jwt = { header, payload }
         }
       } catch {

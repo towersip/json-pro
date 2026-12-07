@@ -5,6 +5,17 @@ import { LARGE_FILE_THRESHOLD } from './largeJsonService'
 const RECENT_FILES_STORAGE_KEY = 'json_pro_recent_files_v1'
 const MAX_RECENT_FILES = 12
 
+export function getUtf8ByteLength(text: string): number {
+  if (!text) return 0
+  if (typeof TextEncoder !== 'undefined' && text.length <= 2 * 1024 * 1024) {
+    return new TextEncoder().encode(text).byteLength
+  }
+  if (typeof Blob !== 'undefined') {
+    return new Blob([text]).size
+  }
+  return text.length
+}
+
 export function formatFileSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
   const k = 1024
@@ -265,7 +276,8 @@ export function exportToCsv(data: any[], explicitColumns?: string[]): string {
 
   for (const item of data) {
     const row = headers.map((header) => {
-      const val = header === 'value' && (item === null || typeof item !== 'object') ? item : item?.[header]
+      const isPlainObj = item !== null && typeof item === 'object' && !Array.isArray(item)
+      const val = header === 'value' && !isPlainObj ? item : isPlainObj ? item[header] : undefined
       return escapeCsvCell(val)
     })
     rows.push(row.join(','))

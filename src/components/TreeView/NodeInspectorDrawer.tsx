@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
   X,
   Copy,
@@ -39,13 +39,21 @@ export const NodeInspectorDrawer: React.FC<NodeInspectorDrawerProps> = ({
   const [error, setError] = useState<string | null>(null)
   const [copiedKey, setCopiedKey] = useState<string | null>(null)
   const [showEmbeddedFormatted, setShowEmbeddedFormatted] = useState(true)
+  const loadNodeJsonRef = useRef(onLoadNodeJson)
+  loadNodeJsonRef.current = onLoadNodeJson
 
   const isContainer = node ? node.type === 'object' || node.type === 'array' || node.type === 'chunk' : false
 
   const insights = useMemo(() => {
     if (!node || isContainer) return {}
-    return analyzePrimitiveValue(node.value)
-  }, [node, isContainer])
+    if (node.value !== undefined) {
+      return analyzePrimitiveValue(node.value)
+    }
+    if (node.type === 'string' && content) {
+      return analyzePrimitiveValue(content)
+    }
+    return {}
+  }, [node, isContainer, content])
 
   useEffect(() => {
     if (!node) {
@@ -58,7 +66,7 @@ export const NodeInspectorDrawer: React.FC<NodeInspectorDrawerProps> = ({
     if (!isContainer && node.value !== undefined) {
       setLoading(false)
       setError(null)
-      setContent(node.type === 'string' ? String(node.value) : String(node.value))
+      setContent(String(node.value))
       return
     }
 
@@ -69,7 +77,8 @@ export const NodeInspectorDrawer: React.FC<NodeInspectorDrawerProps> = ({
       return
     }
 
-    if (!onLoadNodeJson) {
+    const loader = loadNodeJsonRef.current
+    if (!loader) {
       setContent(node.rawStringPreview || '')
       return
     }
@@ -77,7 +86,8 @@ export const NodeInspectorDrawer: React.FC<NodeInspectorDrawerProps> = ({
     let cancelled = false
     setLoading(true)
     setError(null)
-    void onLoadNodeJson(node, 'formatted')
+    const loadMode: NodeCopyMode = isContainer ? 'formatted' : 'value'
+    void loader(node, loadMode)
       .then((text) => {
         if (!cancelled) {
           setContent(text)
@@ -94,7 +104,7 @@ export const NodeInspectorDrawer: React.FC<NodeInspectorDrawerProps> = ({
     return () => {
       cancelled = true
     }
-  }, [node, isContainer, onLoadNodeJson])
+  }, [node?.id, node?.value, node?.isPlaceholder, node?.rawStringPreview, isContainer])
 
   if (!node) return null
 
@@ -345,6 +355,8 @@ export const NodeInspectorDrawer: React.FC<NodeInspectorDrawerProps> = ({
               <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
               <span>{error}</span>
             </div>
+          ) : node.type === 'string' && content === '' ? (
+            <div className="italic text-gray-400 dark:text-gray-500 select-none">(空字符串 &quot;&quot;)</div>
           ) : (
             <pre className="whitespace-pre-wrap break-all leading-relaxed">
               {insights.embeddedJson && showEmbeddedFormatted ? insights.embeddedJson : displayedText}

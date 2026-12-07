@@ -33,7 +33,10 @@ interface VirtualJsonTreeProps {
   onOpenArrayInTable?: (path: string) => void
   onOpenInNewTab?: (jsonText: string, title: string) => void
   onCopyNodeJson?: (node: VirtualTreeNode, mode: NodeCopyMode) => Promise<string>
-  selectedPath?: string
+  /** External navigation target (Stats jump / Search match navigation) with monotonic nonce */
+  focusTarget?: { path: string; nonce: number } | null
+  /** Currently focused search match path (for amber highlight only while searching) */
+  searchMatchPath?: string
   searchQuery?: string
   searchOptions?: SearchOptions
 }
@@ -64,7 +67,8 @@ export const VirtualJsonTreeComponent: React.FC<VirtualJsonTreeProps> = ({
   onOpenArrayInTable,
   onOpenInNewTab,
   onCopyNodeJson,
-  selectedPath,
+  focusTarget,
+  searchMatchPath,
   searchQuery,
   searchOptions = {
     caseSensitive: false,
@@ -82,6 +86,7 @@ export const VirtualJsonTreeComponent: React.FC<VirtualJsonTreeProps> = ({
   const [copyFeedback, setCopyFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; node: VirtualTreeNode } | null>(null)
   const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const handledFocusNonceRef = useRef<number>(0)
 
   // TanStack Virtualizer
   const rowVirtualizer = useVirtualizer({
@@ -91,17 +96,22 @@ export const VirtualJsonTreeComponent: React.FC<VirtualJsonTreeProps> = ({
     overscan: 20,
   })
 
-  // Sync active selection & scroll when external selectedPath changes (e.g. Search Next/Prev or Stats jump)
+  // Sync active selection & scroll ONLY once per external navigation nonce (never yanks user scroll on expand/collapse!)
   useEffect(() => {
-    if (!selectedPath) return
-    setActiveNodePath(selectedPath)
-    const index = nodes.findIndex((node) => node.path === selectedPath)
-    if (index >= 0) rowVirtualizer.scrollToIndex(index, { align: 'center' })
-  }, [nodes, rowVirtualizer, selectedPath])
+    if (!focusTarget || focusTarget.nonce === handledFocusNonceRef.current) return
+    const index = nodes.findIndex((node) => node.path === focusTarget.path)
+    if (index >= 0) {
+      handledFocusNonceRef.current = focusTarget.nonce
+      setActiveNodePath(focusTarget.path)
+      rowVirtualizer.scrollToIndex(index, { align: 'center' })
+    }
+  }, [nodes, rowVirtualizer, focusTarget])
 
   const activeNode = useMemo(() => {
     return nodes.find((n) => n.path === activeNodePath) || nodes[0] || null
   }, [nodes, activeNodePath])
+
+  const effectiveActivePath = activeNode?.path || '$'
 
   const scheduleFeedbackClear = useCallback((durationMs: number) => {
     if (feedbackTimerRef.current !== null) {
@@ -272,14 +282,15 @@ export const VirtualJsonTreeComponent: React.FC<VirtualJsonTreeProps> = ({
     [nodes, activeNodePath, rowVirtualizer, onToggleNode, contextMenu, inspectorOpen, handleCopyNode]
   )
 
-  // Pre-compiled Search Regex for high-performance highlight
+  // Pre-compiled Search Regex for high-performance highlight (trimmed to match worker)
   const searchRegex = useMemo(() => {
-    if (!searchQuery || !searchQuery.trim()) return null
+    const normalized = searchQuery?.trim()
+    if (!normalized) return null
     try {
       const pattern = searchOptions.isRegex
-        ? searchQuery
-        : searchQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-      return new RegExp(`(${pattern})`, searchOptions.caseSensitive ? 'g' : 'gi')
+        ? normalized
+        : normalized.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      return new RegExp(pattern, searchOptions.caseSensitive ? 'g' : 'gi')
     } catch {
       return null
     }
@@ -288,32 +299,46 @@ export const VirtualJsonTreeComponent: React.FC<VirtualJsonTreeProps> = ({
   const renderHighlightedText = (text: string, shouldHighlight = true) => {
     if (!shouldHighlight || !searchRegex || !text) return text
     try {
-      const parts = text.split(searchRegex)
-      if (parts.length <= 1) return text
-      return (
-        <>
-          {parts.map((part, i) =>
-            i % 2 === 1 ? (
-              <mark
-                key={i}
-                className="bg-amber-400/40 dark:bg-amber-500/40 text-amber-900 dark:text-amber-200 rounded px-0.5 font-semibold"
-              >
-                {part}
-              </mark>
-            ) : (
-              part
-            )
-          )}
-        </>
-      )
+      const regex = new RegExp(searchRegex.source, searchRegex.flags)
+      const nodesOut: React.ReactNode[] = []
+      let lastIndex = 0
+      let match: RegExpExecArray | null
+      let matchIdx = 0
+
+      while ((match = regex.exec(text)) !== null) {
+        const matchedStr = match[0]
+        if (matchedStr.length === 0) {
+          regex.lastIndex++
+          continue
+        }
+        if (match.index > lastIndex) {
+          nodesOut.push(text.slice(lastIndex, match.index))
+        }
+        nodesOut.push(
+          <mark
+            key={`m-${matchIdx++}`}
+            className="bg-amber-400/40 dark:bg-amber-500/40 text-amber-900 dark:text-amber-200 rounded px-0.5 font-semibold"
+          >
+            {matchedStr}
+          </mark>
+        )
+        lastIndex = match.index + matchedStr.length
+        if (matchIdx >= 100) break
+      }
+
+      if (nodesOut.length === 0) return text
+      if (lastIndex < text.length) {
+        nodesOut.push(text.slice(lastIndex))
+      }
+      return <>{nodesOut}</>
     } catch {
       return text
     }
   }
 
-  // Stable breadcrumbs based on activeNodePath (does NOT vanish when moving mouse to click!)
+  // Stable breadcrumbs based on effectiveActivePath (always matches a real node in the current tree!)
   const breadcrumbSegments = useMemo(() => {
-    const p = activeNodePath || '$'
+    const p = effectiveActivePath || '$'
     if (p === '$') return [{ label: '$ (Root)', path: '$', isChunk: false }]
     const segments: { label: string; path: string; isChunk: boolean }[] = [{ label: '$', path: '$', isChunk: false }]
     let accumulated = '$'
@@ -321,18 +346,26 @@ export const VirtualJsonTreeComponent: React.FC<VirtualJsonTreeProps> = ({
     for (const match of p.matchAll(tokenPattern)) {
       const token = match[0]
       const isChunk = match[2] !== undefined && match[3] !== undefined
+      let decodedBracketKey = match[4] ?? match[5] ?? token
+      if (match[4] !== undefined) {
+        try {
+          decodedBracketKey = JSON.parse(`"${match[4]}"`)
+        } catch {
+          decodedBracketKey = match[4]
+        }
+      }
       const label = match[1]
         ? match[1]
         : match[2] !== undefined
         ? isChunk
           ? `[${match[2]}..${match[3]}]`
           : `[${match[2]}]`
-        : match[4] ?? match[5] ?? token
+        : decodedBracketKey
       accumulated += token
       segments.push({ label, path: accumulated, isChunk })
     }
     return segments
-  }, [activeNodePath])
+  }, [effectiveActivePath])
 
   const scrollToBreadcrumbPath = useCallback(
     (segPath: string) => {
@@ -376,8 +409,8 @@ export const VirtualJsonTreeComponent: React.FC<VirtualJsonTreeProps> = ({
               if (!node) return null
 
               const isHovered = hoveredPath === node.path
-              const isSelected = activeNodePath === node.path
-              const isSearchCurrent = selectedPath === node.path
+              const isSelected = effectiveActivePath === node.path
+              const isSearchCurrent = Boolean(searchMatchPath) && searchMatchPath === node.path
               const isContainer = isContainerNode(node)
               const isNodeCopied = copiedType?.path === node.path
               const isNodeCopying = copyingKey?.startsWith(`${node.path}:`) ?? false
@@ -496,9 +529,9 @@ export const VirtualJsonTreeComponent: React.FC<VirtualJsonTreeProps> = ({
                         <span className="text-amber-800 dark:text-[#ce9178] truncate">
                           {renderHighlightedText(node.rawStringPreview || '', highlightValue)}
                         </span>
-                        {node.stringLength && node.stringLength > 120 && (
+                        {(node.stringLength ?? 0) > 120 && (
                           <span className="ml-1.5 flex-shrink-0 text-[10px] px-1 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
-                            {node.stringLength.toLocaleString()}字
+                            {node.stringLength!.toLocaleString()}字
                           </span>
                         )}
                       </>
@@ -880,7 +913,7 @@ export const VirtualJsonTreeComponent: React.FC<VirtualJsonTreeProps> = ({
                 onClick={() => scrollToBreadcrumbPath(seg.path)}
                 title={`定位到 ${seg.path}`}
                 className={`px-1 py-0.5 rounded transition-colors flex-shrink-0 ${
-                  seg.path === activeNodePath
+                  seg.path === effectiveActivePath
                     ? 'font-semibold text-blue-700 dark:text-blue-400 bg-blue-500/10'
                     : 'hover:text-blue-600 dark:hover:text-blue-400 hover:underline'
                 }`}
@@ -906,11 +939,11 @@ export const VirtualJsonTreeComponent: React.FC<VirtualJsonTreeProps> = ({
           <button
             onClick={(e) =>
               void handleCopy(
-                activeNodePath,
+                effectiveActivePath,
                 'breadcrumb',
                 'breadcrumb',
                 e,
-                `已复制路径 ${activeNodePath}`
+                `已复制路径 ${effectiveActivePath}`
               )
             }
             className="flex items-center space-x-1 text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200"

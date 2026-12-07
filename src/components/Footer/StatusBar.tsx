@@ -86,6 +86,7 @@ export const StatusBarComponent: React.FC<StatusBarProps> = ({
                 <span className="text-gray-400 dark:text-gray-500">节点:</span>
                 <span className="text-gray-600 dark:text-gray-300">
                   {activeTab.stats.totalNodes.toLocaleString()}
+                  {activeTab.stats.isSampled ? '+' : ''}
                 </span>
               </div>
             )}

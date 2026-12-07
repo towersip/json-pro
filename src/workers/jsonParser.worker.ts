@@ -59,7 +59,7 @@ export function getObjectPath(currentPath: string, key: string): string {
 function summarizeSample(val: unknown): string {
   if (val === null) return 'null'
   if (val === undefined) return 'undefined'
-  if (typeof val === 'string') return truncateString(val, 48)
+  if (typeof val === 'string') return val.length === 0 ? '""' : truncateString(val, 48)
   if (typeof val === 'number' || typeof val === 'boolean') return String(val)
   if (Array.isArray(val)) return `Array(${val.length})`
   if (typeof val === 'object') return `{${Object.keys(val as object).length} keys}`
@@ -96,6 +96,7 @@ function computeFieldProfiles(data: any): FieldProfile[] {
       presentCount: number
       nonNullCount: number
       sampleValue: string
+      hasSample: boolean
     }
   >()
 
@@ -109,6 +110,7 @@ function computeFieldProfiles(data: any): FieldProfile[] {
           presentCount: 0,
           nonNullCount: 0,
           sampleValue: '',
+          hasSample: false,
         }
         fieldMap.set(k, entry)
       }
@@ -117,8 +119,9 @@ function computeFieldProfiles(data: any): FieldProfile[] {
       entry.types.add(t)
       if (v !== null && v !== undefined) {
         entry.nonNullCount++
-        if (!entry.sampleValue) {
+        if (!entry.hasSample) {
           entry.sampleValue = summarizeSample(v)
+          entry.hasSample = true
         }
       }
     }
@@ -132,7 +135,7 @@ function computeFieldProfiles(data: any): FieldProfile[] {
     nonNullCount: info.nonNullCount,
     totalCount: total,
     presenceRate: Math.round((info.presentCount / total) * 100),
-    sampleValue: info.sampleValue || 'null',
+    sampleValue: info.hasSample ? info.sampleValue : 'null',
   }))
 }
 
@@ -371,7 +374,7 @@ export function getTableDataSlice(
   const rows = targetArr.slice(start, start + safePageSize)
 
   const colSet = new Set<string>()
-  const sample = rows.slice(0, 200)
+  const sample = rows.slice(0, 500)
   for (const item of sample) {
     if (item && typeof item === 'object' && !Array.isArray(item)) {
       Object.keys(item).forEach((k) => colSet.add(k))
@@ -527,8 +530,8 @@ function exportDataToCsv(data: any, explicitColumns?: string[], flatten = false)
       ...rows.map((item) =>
         headers
           .map((header) => {
-            const value =
-              header === 'value' && (item === null || typeof item !== 'object') ? item : item?.[header]
+            const isPlainObj = item !== null && typeof item === 'object' && !Array.isArray(item)
+            const value = header === 'value' && !isPlainObj ? item : isPlainObj ? item[header] : undefined
             return escapeCell(value)
           })
           .join(',')
@@ -1020,7 +1023,7 @@ function rebuildNodesForTab(tabId: string, targetData: any, pathsSet: Set<string
 
 // Guard worker listener so importing pure helpers in Node tests does not crash
 if (typeof self !== 'undefined' && typeof self.postMessage === 'function') {
-  self.onmessage = async (e: MessageEvent) => {
+  self.onmessage = (e: MessageEvent) => {
     const { type, payload } = e.data
 
     if (type === 'PARSE_RAW') {
@@ -1029,7 +1032,6 @@ if (typeof self !== 'undefined' && typeof self.postMessage === 'function') {
 
       try {
         self.postMessage({ type: 'PROGRESS', tabId, requestId, progress: 25, message: '解析 JSON 语法中...' })
-        await new Promise((r) => setTimeout(r, 5))
 
         const cleanText = stripBom(rawText)
         let parsedData: any
@@ -1059,7 +1061,6 @@ if (typeof self !== 'undefined' && typeof self.postMessage === 'function') {
         expandedPathsStore.set(tabId, new Set(['$']))
 
         self.postMessage({ type: 'PROGRESS', tabId, requestId, progress: 65, message: '构建统计特征与指标...' })
-        await new Promise((r) => setTimeout(r, 5))
 
         const parseTimeMs = Math.round(performance.now() - startTime)
         const stats = computeStatsFast(parsedData, parseTimeMs, fileSize ?? rawText.length)
@@ -1085,6 +1086,12 @@ if (typeof self !== 'undefined' && typeof self.postMessage === 'function') {
           },
         })
       } catch (err: any) {
+        // Clear any stale parsed state so downstream views/export never read outdated data
+        dataStore.delete(tabId)
+        filteredDataStore.delete(tabId)
+        searchStateStore.delete(tabId)
+        expandedPathsStore.delete(tabId)
+
         const detail = parseJsonErrorDetail(rawText, err)
         self.postMessage({
           type: 'PARSE_ERROR',
@@ -1303,10 +1310,15 @@ if (typeof self !== 'undefined' && typeof self.postMessage === 'function') {
           return
         }
 
-        const result = JSONPath({
-          path: path.trim(),
-          json: rootData,
-        })
+        const trimmedPath = path.trim()
+        const result =
+          rootData === null || typeof rootData !== 'object'
+            ? []
+            : JSONPath({
+                path: trimmedPath,
+                json: rootData,
+                ignoreEvalErrors: true,
+              })
 
         filteredDataStore.set(tabId, result)
         expandedPathsStore.set(tabId, new Set(['$']))

@@ -37,6 +37,7 @@ interface JsonTableViewProps {
   onPageSizeChange?: (pageSize: number) => void
   onExportFullTable?: (format: 'csv' | 'json', visibleColumns: string[], flatten: boolean) => Promise<string>
   onOpenInNewTab?: (jsonText: string, title: string) => void
+  onNotify?: (type: 'success' | 'error' | 'info' | 'warning', text: string) => void
 }
 
 function compareCellValues(valA: unknown, valB: unknown): number {
@@ -70,22 +71,32 @@ export const JsonTableViewComponent: React.FC<JsonTableViewProps> = ({
   onPageSizeChange,
   onExportFullTable,
   onOpenInNewTab,
+  onNotify,
 }) => {
   const [localArrayKey, setLocalArrayKey] = useState<string>(
     controlledArrayKey || candidateArrays[0]?.key || '$'
   )
-  const [sortCol, setSortCol] = useState<string | null>(null)
-  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc')
+  const [sortState, setSortState] = useState<{ col: string | null; dir: 'asc' | 'desc' }>({
+    col: null,
+    dir: 'asc',
+  })
+  const sortCol = sortState.col
+  const sortDir = sortState.dir
   const [tableFilterInput, setTableFilterInput] = useState<string>('')
   const [debouncedTableFilter, setDebouncedTableFilter] = useState<string>('')
   const [flattenNested, setFlattenNested] = useState<boolean>(false)
   const [hiddenCols, setHiddenCols] = useState<Set<string>>(new Set())
   const [colSearch, setColSearch] = useState<string>('')
   const [showColMenu, setShowColMenu] = useState(false)
-  const [selectedRowData, setSelectedRowData] = useState<any | null>(null)
+  const [selectedRowIndex, setSelectedRowIndex] = useState<number | null>(null)
   const [copiedNotification, setCopiedNotification] = useState(false)
   const [copiedCellKey, setCopiedCellKey] = useState<string | null>(null)
   const [isExporting, setIsExporting] = useState(false)
+
+  const selectedRowData =
+    selectedRowIndex !== null && selectedRowIndex >= 0 && selectedRowIndex < rows.length
+      ? rows[selectedRowIndex]
+      : undefined
 
   const colMenuRef = useRef<HTMLDivElement>(null)
 
@@ -132,12 +143,11 @@ export const JsonTableViewComponent: React.FC<JsonTableViewProps> = ({
     } else {
       setLocalArrayKey(controlledArrayKey)
     }
-    setSortCol(null)
-    setSortDir('asc')
+    setSortState({ col: null, dir: 'asc' })
     setHiddenCols(new Set())
     setTableFilterInput('')
     setDebouncedTableFilter('')
-    setSelectedRowData(null)
+    setSelectedRowIndex(null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [candidateSignature])
 
@@ -154,7 +164,7 @@ export const JsonTableViewComponent: React.FC<JsonTableViewProps> = ({
     }
     const flatRows = rows.map((r) => flattenObjectRow(r, 3))
     const colSet = new Set<string>()
-    const sample = flatRows.slice(0, 200)
+    const sample = flatRows.slice(0, 500)
     for (const item of sample) {
       Object.keys(item).forEach((k) => colSet.add(k))
     }
@@ -170,7 +180,7 @@ export const JsonTableViewComponent: React.FC<JsonTableViewProps> = ({
   }, [effectiveColumns])
 
   useEffect(() => {
-    setSelectedRowData(null)
+    setSelectedRowIndex(null)
   }, [rows])
 
   // Filtered and Sorted rows (track original row index so clicking opens full unflattened row)
@@ -198,8 +208,10 @@ export const JsonTableViewComponent: React.FC<JsonTableViewProps> = ({
 
     if (sortCol) {
       entries = [...entries].sort((a, b) => {
-        const valA = a.displayRow && typeof a.displayRow === 'object' ? a.displayRow[sortCol] : a.displayRow
-        const valB = b.displayRow && typeof b.displayRow === 'object' ? b.displayRow[sortCol] : b.displayRow
+        const isPlainA = a.displayRow !== null && typeof a.displayRow === 'object' && !Array.isArray(a.displayRow)
+        const isPlainB = b.displayRow !== null && typeof b.displayRow === 'object' && !Array.isArray(b.displayRow)
+        const valA = isPlainA ? a.displayRow[sortCol] : a.displayRow
+        const valB = isPlainB ? b.displayRow[sortCol] : b.displayRow
         const cmp = compareCellValues(valA, valB)
         return sortDir === 'asc' ? cmp : -cmp
       })
@@ -237,25 +249,23 @@ export const JsonTableViewComponent: React.FC<JsonTableViewProps> = ({
     overscan: 15,
   })
 
-  // 3-state sort: asc -> desc -> none
+  // 3-state sort: asc -> desc -> none (pure atomic state transition for React StrictMode safety)
   const handleSort = useCallback((col: string) => {
-    setSortCol((prevCol) => {
-      if (prevCol !== col) {
-        setSortDir('asc')
-        return col
+    setSortState((prev) => {
+      if (prev.col !== col) {
+        return { col, dir: 'asc' }
       }
-      if (sortDir === 'asc') {
-        setSortDir('desc')
-        return col
+      if (prev.dir === 'asc') {
+        return { col, dir: 'desc' }
       }
-      setSortDir('asc')
-      return null
+      return { col: null, dir: 'asc' }
     })
-  }, [sortDir])
+  }, [])
 
   const effectiveTotalRows = totalRows ?? rows.length
   const totalPages = Math.max(1, Math.ceil(effectiveTotalRows / pageSize))
   const isPaginated = Boolean(onPageChange) && effectiveTotalRows > rows.length
+  const showPaginationBar = Boolean(onPageChange) && (effectiveTotalRows > rows.length || effectiveTotalRows > 200)
   const rowNumberOffset = page * pageSize
 
   const baseExportName = useMemo(() => {
@@ -271,16 +281,19 @@ export const JsonTableViewComponent: React.FC<JsonTableViewProps> = ({
     setIsExporting(true)
     try {
       const hasLocalFilter = debouncedTableFilter.trim().length > 0
-      if (!hasLocalFilter && isPaginated && onExportFullTable) {
-        const csv = await onExportFullTable('csv', visibleColumns, flattenNested)
-        await saveFile(csv, `${baseExportName}.csv`)
-      } else {
-        const csv = exportToCsv(
-          processedEntries.map((e) => e.displayRow),
-          visibleColumns
-        )
-        await saveFile(csv, `${baseExportName}.csv`)
+      const csv =
+        !hasLocalFilter && isPaginated && onExportFullTable
+          ? await onExportFullTable('csv', visibleColumns, flattenNested)
+          : exportToCsv(
+              processedEntries.map((e) => e.displayRow),
+              visibleColumns
+            )
+      const saved = await saveFile(csv, `${baseExportName}.csv`)
+      if (saved.saved) {
+        onNotify?.('success', `已导出 CSV：${saved.fileName || `${baseExportName}.csv`}`)
       }
+    } catch (err: any) {
+      onNotify?.('error', err?.message || '导出 CSV 失败')
     } finally {
       setIsExporting(false)
     }
@@ -290,17 +303,20 @@ export const JsonTableViewComponent: React.FC<JsonTableViewProps> = ({
     setIsExporting(true)
     try {
       const hasLocalFilter = debouncedTableFilter.trim().length > 0
-      if (!hasLocalFilter && isPaginated && onExportFullTable) {
-        const json = await onExportFullTable('json', visibleColumns, flattenNested)
-        await saveFile(json, `${baseExportName}.json`)
-      } else {
-        const json = JSON.stringify(
-          processedEntries.map((e) => e.rawRow),
-          null,
-          2
-        )
-        await saveFile(json, `${baseExportName}.json`)
+      const json =
+        !hasLocalFilter && isPaginated && onExportFullTable
+          ? await onExportFullTable('json', visibleColumns, flattenNested)
+          : JSON.stringify(
+              processedEntries.map((e) => e.rawRow),
+              null,
+              2
+            )
+      const saved = await saveFile(json, `${baseExportName}.json`)
+      if (saved.saved) {
+        onNotify?.('success', `已导出 JSON：${saved.fileName || `${baseExportName}.json`}`)
       }
+    } catch (err: any) {
+      onNotify?.('error', err?.message || '导出 JSON 失败')
     } finally {
       setIsExporting(false)
     }
@@ -526,8 +542,8 @@ export const JsonTableViewComponent: React.FC<JsonTableViewProps> = ({
         </div>
       </div>
 
-      {/* Pagination Bar (when array has more rows than pageSize) */}
-      {isPaginated && onPageChange && (
+      {/* Pagination Bar (when array exceeds minimum page size so user can adjust page size or navigate pages) */}
+      {showPaginationBar && onPageChange && (
         <div className="flex items-center justify-between px-3 py-1 bg-gray-50/70 dark:bg-[#1c1c20] border-b border-gray-200 dark:border-[#2a2a30] text-[11px] text-gray-600 dark:text-gray-400 select-none">
           <div className="flex items-center space-x-2 font-mono">
             <span>
@@ -627,13 +643,13 @@ export const JsonTableViewComponent: React.FC<JsonTableViewProps> = ({
               {rowVirtualizer.getVirtualItems().map((virtualRow) => {
                 const entry = processedEntries[virtualRow.index]
                 if (!entry) return null
-                const { displayRow, rawRow, originalIndex } = entry
-                const isSelected = selectedRowData === rawRow
+                const { displayRow, originalIndex } = entry
+                const isSelected = selectedRowIndex === originalIndex
 
                 return (
                   <div
                     key={virtualRow.index}
-                    onClick={() => setSelectedRowData(rawRow)}
+                    onClick={() => setSelectedRowIndex(originalIndex)}
                     style={{
                       position: 'absolute',
                       top: 0,
@@ -655,8 +671,9 @@ export const JsonTableViewComponent: React.FC<JsonTableViewProps> = ({
                     </div>
 
                     {visibleColumns.map((col) => {
-                      const val =
-                        displayRow && typeof displayRow === 'object' ? displayRow[col] : displayRow
+                      const isPlainObj =
+                        displayRow !== null && typeof displayRow === 'object' && !Array.isArray(displayRow)
+                      const val = isPlainObj ? displayRow[col] : displayRow
                       let displayVal = ''
                       let colorClass = 'text-gray-800 dark:text-gray-300'
 
@@ -713,7 +730,7 @@ export const JsonTableViewComponent: React.FC<JsonTableViewProps> = ({
         </div>
 
         {/* Selected Row Detail Drawer */}
-        {selectedRowData !== null && selectedRowData !== undefined && (
+        {selectedRowIndex !== null && (
           <div className="w-80 max-w-[42vw] flex-shrink-0 border-l border-gray-200 dark:border-[#2d2d32] bg-gray-50 dark:bg-[#1e1e22] flex flex-col font-sans select-text shadow-lg">
             <div className="flex items-center justify-between px-3 py-2 border-b border-gray-200 dark:border-[#2d2d32] bg-gray-100 dark:bg-[#242428] select-none">
               <span className="text-xs font-semibold text-gray-800 dark:text-gray-200">行详情 (Row Inspector)</span>
@@ -751,7 +768,7 @@ export const JsonTableViewComponent: React.FC<JsonTableViewProps> = ({
                   )}
                 </button>
                 <button
-                  onClick={() => setSelectedRowData(null)}
+                  onClick={() => setSelectedRowIndex(null)}
                   className="text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 p-1 text-xs"
                 >
                   ✕

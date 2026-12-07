@@ -5,7 +5,8 @@ import { SearchBar, SearchBarHandle } from '../SearchBar/SearchBar'
 import { VirtualJsonTree } from '../TreeView/VirtualJsonTree'
 import { JsonTableView } from '../TableView/JsonTableView'
 import { JsonStatsView } from '../StatsView/JsonStatsView'
-import { LargeJsonTree } from '../LargeJsonView/LargeJsonTree'
+import { LargeJsonTree, LargeJsonTreeHandle } from '../LargeJsonView/LargeJsonTree'
+import type { MonacoEditorHandle } from '../EditorView/MonacoJsonEditor'
 import { desktopApi } from '../../services/desktopApi'
 
 // Code splitting / Lazy Loading for heavy components
@@ -17,7 +18,10 @@ interface JsonPaneProps {
   tab: TabItem
   theme: 'dark' | 'light'
   searchBarRef?: React.Ref<SearchBarHandle>
-  focusNodePath?: string
+  editorRef?: React.Ref<MonacoEditorHandle>
+  largeTreeRef?: React.Ref<LargeJsonTreeHandle>
+  focusTarget?: { path: string; nonce: number } | null
+  searchNavNonce?: number
   onToggleNode: (node: VirtualTreeNode) => void
   onExpandLevel: (level: number) => void
   onExpandSubtree: (path: string) => void
@@ -56,7 +60,10 @@ export const JsonPaneComponent: React.FC<JsonPaneProps> = ({
   tab,
   theme,
   searchBarRef,
-  focusNodePath,
+  editorRef,
+  largeTreeRef,
+  focusTarget,
+  searchNavNonce = 0,
   onToggleNode,
   onExpandLevel,
   onExpandSubtree,
@@ -90,8 +97,18 @@ export const JsonPaneComponent: React.FC<JsonPaneProps> = ({
   onGenerateSchema,
   onNotify,
 }) => {
-  const matchedSearchPath = tab.flatNodes.filter((node) => node.isMatched)[tab.searchMatchIndex ?? 0]?.path
-  const selectedTreePath = matchedSearchPath || focusNodePath
+  const hasActiveSearch = tab.searchQuery.trim().length > 0
+  const matchedSearchPath = hasActiveSearch
+    ? tab.flatNodes.filter((node) => node.isMatched)[tab.searchMatchIndex ?? 0]?.path
+    : undefined
+  const effectiveFocusTarget = React.useMemo(() => {
+    if (matchedSearchPath && searchNavNonce > 0) {
+      if (!focusTarget || searchNavNonce >= focusTarget.nonce) {
+        return { path: matchedSearchPath, nonce: searchNavNonce }
+      }
+    }
+    return focusTarget ?? null
+  }, [matchedSearchPath, searchNavNonce, focusTarget])
 
   return (
     <div className="flex-1 flex flex-col h-full overflow-hidden bg-white dark:bg-[#18181b] relative select-none">
@@ -99,6 +116,7 @@ export const JsonPaneComponent: React.FC<JsonPaneProps> = ({
       {!tab.isLargeFile && (tab.viewMode === 'tree' || tab.viewMode === 'table') && (
         <SearchBar
           ref={searchBarRef}
+          tabId={tab.id}
           viewMode={tab.viewMode}
           searchQuery={tab.searchQuery}
           searchOptions={tab.searchOptions}
@@ -211,16 +229,21 @@ export const JsonPaneComponent: React.FC<JsonPaneProps> = ({
         <div className="flex-1 h-full overflow-hidden">
           {tab.isLargeFile && tab.largeSource ? (
             <LargeJsonTree
+              ref={largeTreeRef}
+              key={tab.id}
               source={tab.largeSource}
               title={tab.title}
               fileSize={tab.fileSize}
               viewMode={tab.viewMode}
+              reloadNonce={tab.reloadNonce}
               onSwitchViewMode={onSwitchViewMode}
+              onNotify={onNotify}
             />
           ) : (
             <>
               {tab.viewMode === 'tree' && (
                 <VirtualJsonTree
+                  key={tab.id}
                   nodes={tab.flatNodes}
                   onToggleNode={onToggleNode}
                   onExpandSubtree={onExpandSubtree}
@@ -229,7 +252,8 @@ export const JsonPaneComponent: React.FC<JsonPaneProps> = ({
                   onOpenArrayInTable={onOpenArrayInTable}
                   onOpenInNewTab={onOpenInNewTab}
                   onCopyNodeJson={onCopyNodeJson}
-                  selectedPath={selectedTreePath}
+                  focusTarget={effectiveFocusTarget}
+                  searchMatchPath={matchedSearchPath}
                   searchQuery={tab.searchQuery}
                   searchOptions={tab.searchOptions}
                 />
@@ -237,6 +261,7 @@ export const JsonPaneComponent: React.FC<JsonPaneProps> = ({
 
               {tab.viewMode === 'table' && (
                 <JsonTableView
+                  key={tab.id}
                   tabTitle={tab.title}
                   candidateArrays={tab.candidateArrays}
                   selectedArrayKey={tab.tableArrayKey}
@@ -250,6 +275,7 @@ export const JsonPaneComponent: React.FC<JsonPaneProps> = ({
                   onPageSizeChange={onTablePageSizeChange}
                   onExportFullTable={onExportFullTable}
                   onOpenInNewTab={onOpenInNewTab}
+                  onNotify={onNotify}
                 />
               )}
 
@@ -263,6 +289,7 @@ export const JsonPaneComponent: React.FC<JsonPaneProps> = ({
                   }
                 >
                   <MonacoJsonEditor
+                    ref={editorRef}
                     tabId={tab.id}
                     value={tab.rawText}
                     isJsonL={tab.isJsonL}
@@ -284,6 +311,10 @@ export const JsonPaneComponent: React.FC<JsonPaneProps> = ({
                   tabId={tab.id}
                   tabTitle={tab.title}
                   stats={tab.stats}
+                  parseVersion={tab.parseVersion}
+                  isFiltered={tab.isFiltered}
+                  jsonPathQuery={tab.jsonPathQuery}
+                  hasError={Boolean(tab.error)}
                   rawTextLength={tab.fileSize}
                   onJumpToPath={onJumpToPath}
                   onGenerateSchema={onGenerateSchema}

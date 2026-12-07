@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
   Database,
@@ -27,12 +27,18 @@ import {
 } from '../../services/largeJsonService'
 import type { LargeJsonNode, LargeJsonSearchMatch } from '../../services/largeJsonService'
 
+export interface LargeJsonTreeHandle {
+  focusSearch: () => void
+}
+
 interface LargeJsonTreeProps {
   source: LargeFileSource
   title: string
   fileSize: number
   viewMode: ViewMode
+  reloadNonce?: number
   onSwitchViewMode?: (mode: ViewMode) => void
+  onNotify?: (type: 'success' | 'error' | 'info' | 'warning', text: string) => void
 }
 
 interface PageState {
@@ -107,13 +113,15 @@ function createPageNode(
   }
 }
 
-const LargeJsonTreeComponent: React.FC<LargeJsonTreeProps> = ({
+const LargeJsonTreeComponent = forwardRef<LargeJsonTreeHandle, LargeJsonTreeProps>(({
   source,
   title,
   fileSize,
   viewMode,
+  reloadNonce = 0,
   onSwitchViewMode,
-}) => {
+  onNotify,
+}, ref) => {
   const [root, setRoot] = useState<LargeJsonNode | null>(null)
   const [revision, setRevision] = useState(0)
   const [expandedPaths, setExpandedPaths] = useState<Set<string>>(() => new Set(['$']))
@@ -149,6 +157,26 @@ const LargeJsonTreeComponent: React.FC<LargeJsonTreeProps> = ({
   const nodeRequestTokenRef = useRef(new Map<string, number>())
   const loadingKeysRef = useRef(new Set<string>())
   const tableRequestTokenRef = useRef(0)
+  const diskSearchInputRef = useRef<HTMLInputElement>(null)
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      focusSearch: () => {
+        if (viewMode !== 'tree') {
+          onSwitchViewMode?.('tree')
+          setTimeout(() => {
+            diskSearchInputRef.current?.focus()
+            diskSearchInputRef.current?.select()
+          }, 40)
+        } else {
+          diskSearchInputRef.current?.focus()
+          diskSearchInputRef.current?.select()
+        }
+      },
+    }),
+    [viewMode, onSwitchViewMode]
+  )
 
   const forceRender = useCallback(() => setRevision((value) => value + 1), [])
 
@@ -237,7 +265,7 @@ const LargeJsonTreeComponent: React.FC<LargeJsonTreeProps> = ({
     }
     nodeRegistryRef.current.set('$', seed)
     void loadPage(seed, 0)
-  }, [loadPage, source.filePath, source.fileSize, source.isJsonL])
+  }, [loadPage, source.filePath, source.fileSize, source.isJsonL, reloadNonce])
 
   const getNode = useCallback((node: LargeJsonNode): LargeJsonNode => {
     return nodeRegistryRef.current.get(node.path) || node
@@ -319,25 +347,42 @@ const LargeJsonTreeComponent: React.FC<LargeJsonTreeProps> = ({
 
   const candidateArrays = useMemo<CandidateArray[]>(() => {
     if (!root) return []
-    if (root.type === 'array') {
-      return [
-        {
-          key: 'root',
-          path: '$',
-          label: `根列表 (${root.childCount !== undefined ? root.childCount.toLocaleString() : '按需加载'})`,
-          count: root.childCount || 0,
-        },
-      ]
+    const base: CandidateArray[] =
+      root.type === 'array'
+        ? [
+            {
+              key: 'root',
+              path: '$',
+              label: `根列表 (${root.childCount !== undefined ? root.childCount.toLocaleString() : '按需加载'})`,
+              count: root.childCount || 0,
+            },
+          ]
+        : rootChildren
+            .filter((node) => node.type === 'array')
+            .map((node) => ({
+              key: node.path,
+              path: node.path,
+              label: `${String(node.key)} (${node.childCount !== undefined ? node.childCount.toLocaleString() : '按需加载'})`,
+              count: node.childCount || 0,
+            }))
+
+    // Include currently selected nested array opened from Tree View if not already in top-level candidates
+    if (tableKey && tableKey !== 'root' && !base.some((c) => c.key === tableKey)) {
+      const nestedNode = nodeRegistryRef.current.get(tableKey)
+      if (nestedNode && nestedNode.type === 'array') {
+        base.unshift({
+          key: nestedNode.path,
+          path: nestedNode.path,
+          label: `${nestedNode.path.replace(/^\$\./, '')} (${
+            nestedNode.childCount !== undefined ? nestedNode.childCount.toLocaleString() : '按需加载'
+          })`,
+          count: nestedNode.childCount || 0,
+        })
+      }
     }
-    return rootChildren
-      .filter((node) => node.type === 'array')
-      .map((node) => ({
-        key: node.path,
-        path: node.path,
-        label: `${String(node.key)} (${node.childCount !== undefined ? node.childCount.toLocaleString() : '按需加载'})`,
-        count: node.childCount || 0,
-      }))
-  }, [root, rootChildren])
+
+    return base
+  }, [root, rootChildren, tableKey])
 
   const loadTableRows = useCallback(
     async (key: string, offset = 0) => {
@@ -376,7 +421,11 @@ const LargeJsonTreeComponent: React.FC<LargeJsonTreeProps> = ({
   useEffect(() => {
     if (viewMode !== 'table' || candidateArrays.length === 0) return
     const firstKey = candidateArrays[0].key
-    setTableKey((previous) => (candidateArrays.some((item) => item.key === previous) ? previous : firstKey))
+    setTableKey((previous) => {
+      if (candidateArrays.some((item) => item.key === previous)) return previous
+      setTableOffset(0)
+      return firstKey
+    })
   }, [candidateArrays, viewMode])
 
   useEffect(() => {
@@ -447,6 +496,16 @@ const LargeJsonTreeComponent: React.FC<LargeJsonTreeProps> = ({
     }
   }, [diskSearchQuery, diskSearchCase, diskSearchRegex, source])
 
+  const handleOpenArrayInTable = useCallback(
+    (arrayPath: string) => {
+      const nextKey = arrayPath === '$' ? 'root' : arrayPath
+      setTableKey(nextKey)
+      setTableOffset(0)
+      onSwitchViewMode?.('table')
+    },
+    [onSwitchViewMode]
+  )
+
   const handleJumpToMatchOffset = useCallback(
     (byteOffset: number) => {
       const aligned = Math.max(0, byteOffset - 1024)
@@ -507,6 +566,7 @@ const LargeJsonTreeComponent: React.FC<LargeJsonTreeProps> = ({
             selectedArrayKey={tableKey}
             rows={tableRows}
             columns={tableColumns}
+            onNotify={onNotify}
             onSelectArrayKey={(key) => {
               if (key !== tableKey) {
                 setTableKey(key)
@@ -539,6 +599,8 @@ const LargeJsonTreeComponent: React.FC<LargeJsonTreeProps> = ({
         offset={previewOffset}
         loading={previewLoading}
         highlightQuery={diskSearchQuery}
+        highlightCaseSensitive={diskSearchCase}
+        highlightIsRegex={diskSearchRegex}
         onChangeOffset={setPreviewOffset}
       />
     )
@@ -554,6 +616,7 @@ const LargeJsonTreeComponent: React.FC<LargeJsonTreeProps> = ({
           <div className="relative flex-1 max-w-md flex items-center">
             <Search className="absolute left-2.5 w-3.5 h-3.5 text-gray-400 pointer-events-none" />
             <input
+              ref={diskSearchInputRef}
               type="text"
               value={diskSearchQuery}
               onChange={(e) => setDiskSearchQuery(e.target.value)}
@@ -674,12 +737,15 @@ const LargeJsonTreeComponent: React.FC<LargeJsonTreeProps> = ({
         <VirtualJsonTree
           nodes={visibleNodes}
           onToggleNode={handleToggleNode}
+          onOpenArrayInTable={handleOpenArrayInTable}
           onCopyNodeJson={handleCopyNodeJson}
         />
       </div>
     </div>
   )
-}
+})
+
+LargeJsonTreeComponent.displayName = 'LargeJsonTree'
 
 const LargeFileBanner: React.FC<{ fileSize: number; message: string }> = ({ fileSize, message }) => (
   <div className="flex items-center gap-2 px-3 py-1.5 bg-indigo-50 dark:bg-indigo-950/25 border-b border-indigo-200 dark:border-indigo-800/40 text-[11px] text-indigo-700 dark:text-indigo-300 select-none">
@@ -731,18 +797,71 @@ const LargeFileRawPreview: React.FC<{
   offset: number
   loading: boolean
   highlightQuery?: string
+  highlightCaseSensitive?: boolean
+  highlightIsRegex?: boolean
   onChangeOffset: (nextOffset: number) => void
-}> = ({ title, fileSize, preview, offset, loading, onChangeOffset }) => {
+}> = ({
+  title,
+  fileSize,
+  preview,
+  offset,
+  loading,
+  highlightQuery,
+  highlightCaseSensitive = false,
+  highlightIsRegex = false,
+  onChangeOffset,
+}) => {
   const [copied, setCopied] = useState(false)
   const [percentInput, setPercentInput] = useState('0')
 
   const maxOffset = Math.max(0, fileSize - PREVIEW_CHUNK_BYTES)
   const endOffset = Math.min(fileSize, offset + PREVIEW_CHUNK_BYTES)
-  const pct = fileSize > 0 ? Math.min(100, Math.round((offset / Math.max(1, fileSize)) * 100)) : 0
+  const pct =
+    maxOffset <= 0
+      ? 100
+      : Math.min(100, Math.max(0, Math.round((offset / maxOffset) * 100)))
 
   useEffect(() => {
     setPercentInput(String(pct))
   }, [pct])
+
+  const renderedPreview = useMemo(() => {
+    if (!preview) return null
+    const q = highlightQuery?.trim()
+    if (!q) return preview
+    try {
+      const pattern = highlightIsRegex ? q : q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      const regex = new RegExp(pattern, highlightCaseSensitive ? 'g' : 'gi')
+      const parts: React.ReactNode[] = []
+      let lastIdx = 0
+      let match: RegExpExecArray | null
+      let count = 0
+      while ((match = regex.exec(preview)) !== null) {
+        if (match[0].length === 0) {
+          regex.lastIndex++
+          continue
+        }
+        if (match.index > lastIdx) {
+          parts.push(preview.slice(lastIdx, match.index))
+        }
+        parts.push(
+          <mark
+            key={`hl-${count++}`}
+            className="bg-amber-400/45 dark:bg-amber-500/45 text-amber-950 dark:text-amber-100 rounded px-0.5 font-semibold"
+          >
+            {match[0]}
+          </mark>
+        )
+        lastIdx = match.index + match[0].length
+        if (count >= 250) break
+      }
+      if (parts.length === 0) return preview
+      if (lastIdx < preview.length) parts.push(preview.slice(lastIdx))
+      return <>{parts}</>
+    } catch {
+      return preview
+    }
+  }, [preview, highlightQuery, highlightCaseSensitive, highlightIsRegex])
 
   const handleCopyChunk = async () => {
     if (!preview) return
@@ -782,7 +901,7 @@ const LargeFileRawPreview: React.FC<{
             onSubmit={(e) => {
               e.preventDefault()
               const p = Math.max(0, Math.min(100, Number(percentInput) || 0))
-              onChangeOffset(Math.min(maxOffset, Math.floor((fileSize * p) / 100)))
+              onChangeOffset(Math.min(maxOffset, Math.floor((maxOffset * p) / 100)))
             }}
             className="flex items-center space-x-1"
           >
@@ -829,7 +948,7 @@ const LargeFileRawPreview: React.FC<{
           </div>
         )}
         <pre className="p-4 text-xs font-mono whitespace-pre-wrap break-all text-gray-700 dark:text-gray-300 select-text leading-relaxed">
-          {preview || `正在读取 ${title}…`}
+          {renderedPreview || `正在读取 ${title}…`}
         </pre>
       </div>
     </div>

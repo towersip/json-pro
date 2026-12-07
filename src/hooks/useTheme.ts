@@ -87,43 +87,63 @@ export const ACCENT_PALETTES: Record<AccentColor, AccentConfig> = {
   }
 }
 
+function resolveInitialThemeMode(): ThemeMode {
+  try {
+    const saved = localStorage.getItem('macjson_theme')
+    if (saved === 'dark' || saved === 'light' || saved === 'system') return saved
+  } catch {
+    // Ignore storage errors
+  }
+  return 'dark'
+}
+
+function resolveInitialAccent(): AccentColor {
+  try {
+    const saved = localStorage.getItem('macjson_accent') as AccentColor | null
+    if (saved && saved in ACCENT_PALETTES) return saved
+  } catch {
+    // Ignore storage errors
+  }
+  return 'indigo'
+}
+
+function computeResolvedTheme(mode: ThemeMode): 'dark' | 'light' {
+  if (mode === 'light') return 'light'
+  if (mode === 'dark') return 'dark'
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+  }
+  return 'dark'
+}
+
 export function useTheme() {
-  const [theme, setTheme] = useState<ThemeMode>(() => {
-    const saved = localStorage.getItem('macjson_theme') as ThemeMode
-    return saved || 'dark'
-  })
-
-  const [accent, setAccent] = useState<AccentColor>(() => {
-    const saved = localStorage.getItem('macjson_accent') as AccentColor
-    return saved || 'indigo'
-  })
-
-  const [resolvedTheme, setResolvedTheme] = useState<'dark' | 'light'>('dark')
+  const [theme, setTheme] = useState<ThemeMode>(resolveInitialThemeMode)
+  const [accent, setAccent] = useState<AccentColor>(resolveInitialAccent)
+  const [resolvedTheme, setResolvedTheme] = useState<'dark' | 'light'>(() => computeResolvedTheme(theme))
 
   useEffect(() => {
     const root = document.documentElement
 
     const applyTheme = () => {
-      let isDark = theme === 'dark'
-      if (theme === 'system') {
-        isDark = window.matchMedia('(prefers-color-scheme: dark)').matches
-      }
-
-      if (isDark) {
+      const next = computeResolvedTheme(theme)
+      if (next === 'dark') {
         root.classList.add('dark')
         root.classList.remove('light')
-        setResolvedTheme('dark')
       } else {
         root.classList.remove('dark')
         root.classList.add('light')
-        setResolvedTheme('light')
       }
+      setResolvedTheme(next)
     }
 
     applyTheme()
-    localStorage.setItem('macjson_theme', theme)
+    try {
+      localStorage.setItem('macjson_theme', theme)
+    } catch {
+      // Ignore storage quota errors
+    }
 
-    if (theme === 'system') {
+    if (theme === 'system' && typeof window.matchMedia === 'function') {
       const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
       const listener = () => applyTheme()
       mediaQuery.addEventListener('change', listener)
@@ -141,7 +161,11 @@ export function useTheme() {
     root.style.setProperty('--accent-text', currentAccent.text)
     root.style.setProperty('--accent-border', currentAccent.border)
 
-    localStorage.setItem('macjson_accent', accent)
+    try {
+      localStorage.setItem('macjson_accent', accent)
+    } catch {
+      // Ignore storage quota errors
+    }
   }, [accent])
 
   const toggleTheme = () => {

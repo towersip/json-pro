@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useMemo } from 'react'
+import React, { useState, useRef, useEffect, useMemo, forwardRef, useImperativeHandle } from 'react'
 import * as monaco from 'monaco-editor/esm/vs/editor/edcore.main.js'
 import 'monaco-editor/esm/vs/language/json/monaco.contribution.js'
 import Editor, { loader } from '@monaco-editor/react'
@@ -54,6 +54,10 @@ if (!monacoGlobal.__JSON_PRO_MONACO_READY__) {
   monacoGlobal.__JSON_PRO_MONACO_READY__ = true
 }
 
+export interface MonacoEditorHandle {
+  openFind: () => void
+}
+
 interface MonacoJsonEditorProps {
   tabId: string
   value: string
@@ -72,7 +76,54 @@ interface MonacoJsonEditorProps {
 
 type IndentOption = '2' | '4' | 'tab'
 
-export const MonacoJsonEditor: React.FC<MonacoJsonEditorProps> = ({
+interface ValidationResult {
+  valid: boolean
+  line?: number
+  column?: number
+  message?: string
+}
+
+function validateJsonContent(raw: string, isJsonL: boolean): ValidationResult {
+  if (raw.length > 25 * 1024 * 1024) {
+    return { valid: true }
+  }
+  const clean = stripBom(raw)
+  if (!clean.trim()) {
+    return { valid: false, line: 1, column: 1, message: '内容为空' }
+  }
+  if (isJsonL) {
+    const lines = clean.split(/\r?\n/)
+    for (let i = 0; i < lines.length; i++) {
+      const trimmed = lines[i].trim()
+      if (!trimmed) continue
+      try {
+        JSON.parse(trimmed)
+      } catch {
+        return {
+          valid: false,
+          line: i + 1,
+          column: 1,
+          message: `第 ${i + 1} 行 JSONL 格式错误`,
+        }
+      }
+    }
+    return { valid: true }
+  }
+  try {
+    JSON.parse(clean)
+    return { valid: true }
+  } catch (err) {
+    const detail = parseJsonErrorDetail(clean, err)
+    return {
+      valid: false,
+      line: detail.line,
+      column: detail.column,
+      message: detail.line ? `第 ${detail.line} 行 第 ${detail.column} 列语法错误` : detail.message,
+    }
+  }
+}
+
+export const MonacoJsonEditor = forwardRef<MonacoEditorHandle, MonacoJsonEditorProps>(({
   tabId,
   value,
   isJsonL = false,
@@ -86,74 +137,45 @@ export const MonacoJsonEditor: React.FC<MonacoJsonEditorProps> = ({
   readOnly = false,
   fileSize = 0,
   theme = 'dark',
-}) => {
+}, ref) => {
   const [copied, setCopied] = useState(false)
   const [forceLoadLargeEditor, setForceLoadLargeEditor] = useState(false)
   const [indentMode, setIndentMode] = useState<IndentOption>('2')
   const [wordWrap, setWordWrap] = useState(true)
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc')
-  const [validationState, setValidationState] = useState<{
-    valid: boolean
-    line?: number
-    column?: number
-    message?: string
-  }>({ valid: true })
+  const [validationState, setValidationState] = useState<ValidationResult>(() =>
+    value.length <= 512 * 1024 ? validateJsonContent(value, isJsonL) : { valid: true }
+  )
 
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null)
   const isVeryLargeFile = fileSize > 10 * 1024 * 1024 // 10MB threshold
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      openFind: () => {
+        editorRef.current?.focus()
+        void editorRef.current?.getAction('actions.find')?.run()
+      },
+    }),
+    []
+  )
 
   // Reset force-load state whenever switching to another tab
   useEffect(() => {
     setForceLoadLargeEditor(false)
   }, [tabId])
 
-  // Debounced syntax validation status indicator (only for reasonably sized files <= 10MB or force-loaded <= 25MB)
+  // Syntax validation status indicator (immediate for small docs on mount/switch, debounced while typing)
   useEffect(() => {
     if (value.length > 25 * 1024 * 1024) {
       setValidationState({ valid: true })
       return
     }
+    const delay = value.length <= 128 * 1024 ? 120 : 260
     const timer = setTimeout(() => {
-      const clean = stripBom(value)
-      if (!clean.trim()) {
-        setValidationState({ valid: false, line: 1, column: 1, message: '内容为空' })
-        return
-      }
-      if (isJsonL) {
-        const lines = clean.split(/\r?\n/)
-        for (let i = 0; i < lines.length; i++) {
-          const trimmed = lines[i].trim()
-          if (!trimmed) continue
-          try {
-            JSON.parse(trimmed)
-          } catch (err: any) {
-            setValidationState({
-              valid: false,
-              line: i + 1,
-              column: 1,
-              message: `第 ${i + 1} 行 JSONL 格式错误`,
-            })
-            return
-          }
-        }
-        setValidationState({ valid: true })
-        return
-      }
-      try {
-        JSON.parse(clean)
-        setValidationState({ valid: true })
-      } catch (err) {
-        const detail = parseJsonErrorDetail(clean, err)
-        setValidationState({
-          valid: false,
-          line: detail.line,
-          column: detail.column,
-          message: detail.line
-            ? `第 ${detail.line} 行 第 ${detail.column} 列语法错误`
-            : detail.message,
-        })
-      }
-    }, 260)
+      setValidationState(validateJsonContent(value, isJsonL))
+    }, delay)
 
     return () => clearTimeout(timer)
   }, [value, isJsonL])
@@ -188,8 +210,12 @@ export const MonacoJsonEditor: React.FC<MonacoJsonEditorProps> = ({
   const handleFormat = () => {
     const res = formatJsonOrJsonL(value, isJsonL, indentValue)
     if (res.ok) {
-      onChange(res.text)
-      onNotify?.('success', isJsonL ? '已规范化全部 JSONL 记录' : 'JSON 格式化完成')
+      if (res.text !== value) {
+        onChange(res.text)
+        onNotify?.('success', isJsonL ? '已规范化全部 JSONL 记录' : 'JSON 格式化完成')
+      } else {
+        onNotify?.('info', '当前内容已是规范格式')
+      }
     } else {
       onNotify?.('error', res.error || '格式化失败：请先修正 JSON 语法错误或使用“智能修复”')
     }
@@ -198,8 +224,12 @@ export const MonacoJsonEditor: React.FC<MonacoJsonEditorProps> = ({
   const handleMinify = () => {
     const res = minifyJsonOrJsonL(value, isJsonL)
     if (res.ok) {
-      onChange(res.text)
-      onNotify?.('success', 'JSON 压缩完成')
+      if (res.text !== value) {
+        onChange(res.text)
+        onNotify?.('success', 'JSON 压缩完成')
+      } else {
+        onNotify?.('info', '当前内容已是紧凑格式')
+      }
     } else {
       onNotify?.('error', res.error || '压缩失败：当前 JSON 存在语法错误')
     }
@@ -208,7 +238,9 @@ export const MonacoJsonEditor: React.FC<MonacoJsonEditorProps> = ({
   const handleSortKeys = () => {
     const res = sortJsonTextKeys(value, isJsonL, sortDirection, indentValue)
     if (res.ok) {
-      onChange(res.text)
+      if (res.text !== value) {
+        onChange(res.text)
+      }
       const label = sortDirection === 'asc' ? 'A→Z 升序' : 'Z→A 降序'
       setSortDirection((d) => (d === 'asc' ? 'desc' : 'asc'))
       onNotify?.('success', `已递归按键名 ${label} 排序`)
@@ -220,7 +252,9 @@ export const MonacoJsonEditor: React.FC<MonacoJsonEditorProps> = ({
   const handleRepair = () => {
     const res = repairJsonString(value, indentValue)
     if (res.success && res.repaired !== undefined) {
-      onChange(res.repaired)
+      if (res.repaired !== value) {
+        onChange(res.repaired)
+      }
       onNotify?.('success', `智能修复成功（${res.changes.join('、')}）`)
     } else {
       onNotify?.('error', res.error || '自动修复失败，请手动检查语法')
@@ -231,7 +265,14 @@ export const MonacoJsonEditor: React.FC<MonacoJsonEditorProps> = ({
     const unescaped = unescapeJsonText(value)
     if (unescaped.ok) {
       onChange(unescaped.text)
-      onNotify?.('success', '已去转义为标准 JSON')
+      let isValidJson = false
+      try {
+        JSON.parse(unescaped.text)
+        isValidJson = true
+      } catch {
+        isValidJson = false
+      }
+      onNotify?.('success', isValidJson ? '已去转义为标准 JSON' : '已去转义字符串内容')
       return
     }
     const escaped = escapeJsonText(value)
@@ -496,4 +537,6 @@ export const MonacoJsonEditor: React.FC<MonacoJsonEditorProps> = ({
       </div>
     </div>
   )
-}
+})
+
+MonacoJsonEditor.displayName = 'MonacoJsonEditor'

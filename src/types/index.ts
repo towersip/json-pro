@@ -123,6 +123,10 @@ export interface TabItem {
   error?: string
   parseErrorDetail?: ParseErrorDetail
   isDirty?: boolean
+  /** Monotonic counter incremented on every parse or JSONPath result for reliable downstream sync. */
+  parseVersion?: number
+  /** Monotonic reload nonce for range-backed large files. */
+  reloadNonce?: number
   /** Jump target when switching to editor after a parse error. */
   editorCursorTarget?: { line: number; column: number; nonce: number }
   /** Files at or above the large-file threshold stay range-backed. */

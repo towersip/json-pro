@@ -21,6 +21,7 @@ export interface SearchBarHandle {
 }
 
 interface SearchBarProps {
+  tabId: string
   viewMode: ViewMode
   searchQuery: string
   searchOptions: SearchOptions
@@ -75,6 +76,7 @@ function saveJsonPathHistory(query: string): string[] {
 export const SearchBarComponent = forwardRef<SearchBarHandle, SearchBarProps>(
   (
     {
+      tabId,
       viewMode,
       searchQuery,
       searchOptions,
@@ -111,6 +113,7 @@ export const SearchBarComponent = forwardRef<SearchBarHandle, SearchBarProps>(
     const presetsMenuRef = useRef<HTMLDivElement>(null)
     const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
     const lastEmittedSearchRef = useRef(searchQuery)
+    const prevTabIdRef = useRef(tabId)
 
     const effectiveJsonPathMode = viewMode === 'table' ? true : isJsonPathMode
 
@@ -136,13 +139,29 @@ export const SearchBarComponent = forwardRef<SearchBarHandle, SearchBarProps>(
       [effectiveJsonPathMode]
     )
 
-    // Sync local search input when switching tabs or clearing externally
+    // Sync local search input and cancel any pending debounce timer when switching tabs or clearing externally
     useEffect(() => {
+      const switchedTab = prevTabIdRef.current !== tabId
+      if (switchedTab) {
+        prevTabIdRef.current = tabId
+        if (debounceTimerRef.current) {
+          clearTimeout(debounceTimerRef.current)
+          debounceTimerRef.current = null
+        }
+        lastEmittedSearchRef.current = searchQuery
+        setLocalSearchInput(searchQuery)
+        setShowPresets(false)
+        return
+      }
       if (searchQuery !== lastEmittedSearchRef.current) {
+        if (debounceTimerRef.current) {
+          clearTimeout(debounceTimerRef.current)
+          debounceTimerRef.current = null
+        }
         lastEmittedSearchRef.current = searchQuery
         setLocalSearchInput(searchQuery)
       }
-    }, [searchQuery])
+    }, [tabId, searchQuery])
 
     // Debounce keyword search to avoid spamming the Web Worker on large files
     useEffect(() => {

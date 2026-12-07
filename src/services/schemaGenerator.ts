@@ -193,9 +193,11 @@ function generateTypeScript(rootType: InferredType, rootName = 'Root'): string {
     return 'unknown'
   }
 
+  const needsRootAlias = rootType.kind !== 'object' || (rootType.properties?.size ?? 0) === 0
+  const reservedRootAlias = needsRootAlias ? claimName(rootName) : null
   const rootExpr = renderType(rootType, rootName)
-  if (rootType.kind !== 'object') {
-    definitions.push(`export type ${toPascalCase(rootName)} = ${rootExpr};`)
+  if (reservedRootAlias) {
+    definitions.push(`export type ${reservedRootAlias} = ${rootExpr};`)
   }
   return definitions.reverse().join('\n\n')
 }
@@ -309,7 +311,8 @@ function generateGoStruct(rootType: InferredType, rootName = 'Root'): string {
         usedFields.add(fieldName)
         const goType = renderGoType(info.type, k)
         const omitempty = info.optional ? ',omitempty' : ''
-        lines.push(`\t${fieldName} ${goType} \`json:"${k}${omitempty}"\``)
+        const safeTagKey = k.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/`/g, '')
+        lines.push(`\t${fieldName} ${goType} \`json:"${safeTagKey}${omitempty}"\``)
       }
       definitions.push(`type ${structName} struct {\n${lines.join('\n')}\n}`)
       return structName
@@ -317,9 +320,11 @@ function generateGoStruct(rootType: InferredType, rootName = 'Root'): string {
     return 'any'
   }
 
+  const needsRootAlias = rootType.kind !== 'object' || (rootType.properties?.size ?? 0) === 0
+  const reservedRootAlias = needsRootAlias ? claimName(rootName) : null
   const rootExpr = renderGoType(rootType, rootName)
-  if (rootType.kind !== 'object') {
-    definitions.push(`type ${toPascalCase(rootName)} ${rootExpr}`)
+  if (reservedRootAlias) {
+    definitions.push(`type ${reservedRootAlias} ${rootExpr}`)
   }
   return `package model\n\n${definitions.reverse().join('\n\n')}`
 }

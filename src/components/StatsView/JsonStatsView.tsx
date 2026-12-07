@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import {
   Layers,
   Key,
@@ -7,6 +7,7 @@ import {
   PieChart,
   HardDrive,
   CheckCircle2,
+  AlertCircle,
   Database,
   Code2,
   Copy,
@@ -17,6 +18,7 @@ import {
   ArrowUpRight,
   TableProperties,
   Info,
+  Filter,
 } from 'lucide-react'
 import { JsonStats, SchemaLanguage } from '../../types'
 import { copyTextToClipboard, formatFileSize, saveFile } from '../../services/fileService'
@@ -25,6 +27,10 @@ interface JsonStatsViewProps {
   tabId?: string
   tabTitle?: string
   stats: JsonStats
+  parseVersion?: number
+  isFiltered?: boolean
+  jsonPathQuery?: string
+  hasError?: boolean
   rawTextLength?: number
   onJumpToPath?: (path: string) => void
   onGenerateSchema?: (language: SchemaLanguage) => Promise<string>
@@ -49,6 +55,10 @@ export const JsonStatsView: React.FC<JsonStatsViewProps> = ({
   tabId,
   tabTitle = 'model',
   stats,
+  parseVersion = 0,
+  isFiltered = false,
+  jsonPathQuery = '',
+  hasError = false,
   rawTextLength = 0,
   onJumpToPath,
   onGenerateSchema,
@@ -58,15 +68,24 @@ export const JsonStatsView: React.FC<JsonStatsViewProps> = ({
   const [schemaLoading, setSchemaLoading] = useState(false)
   const [schemaError, setSchemaError] = useState<string | null>(null)
   const [copiedSchema, setCopiedSchema] = useState(false)
+  const generateSchemaRef = useRef(onGenerateSchema)
+  generateSchemaRef.current = onGenerateSchema
 
   const totalTypeItems = Object.values(stats.typeDistribution).reduce((a, b) => a + b, 0) || 1
 
   useEffect(() => {
-    if (!onGenerateSchema) return
+    const generator = generateSchemaRef.current
+    if (!generator) return
+    if (hasError) {
+      setSchemaCode('')
+      setSchemaError('当前文档存在语法错误，请先在代码视图修正或点击上方「智能修复 JSON」')
+      setSchemaLoading(false)
+      return
+    }
     let cancelled = false
     setSchemaLoading(true)
     setSchemaError(null)
-    void onGenerateSchema(schemaLang)
+    void generator(schemaLang)
       .then((code) => {
         if (!cancelled) {
           setSchemaCode(code)
@@ -82,7 +101,7 @@ export const JsonStatsView: React.FC<JsonStatsViewProps> = ({
     return () => {
       cancelled = true
     }
-  }, [tabId, stats.totalNodes, stats.parseTimeMs, schemaLang, onGenerateSchema])
+  }, [tabId, parseVersion, isFiltered, jsonPathQuery, hasError, schemaLang])
 
   const handleCopySchema = async () => {
     if (!schemaCode) return
@@ -122,10 +141,17 @@ export const JsonStatsView: React.FC<JsonStatsViewProps> = ({
                 <span>已启用高速抽样统计</span>
               </div>
             )}
-            <div className="flex items-center space-x-2 text-xs font-mono bg-gray-100 dark:bg-[#202024] px-3 py-1.5 rounded-lg border border-gray-200 dark:border-[#333338]">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-              <span>解析正常</span>
-            </div>
+            {hasError ? (
+              <div className="flex items-center space-x-2 text-xs font-mono bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-300 px-3 py-1.5 rounded-lg border border-rose-200 dark:border-rose-800/50">
+                <AlertCircle className="w-4 h-4 text-rose-500" />
+                <span>语法错误</span>
+              </div>
+            ) : (
+              <div className="flex items-center space-x-2 text-xs font-mono bg-gray-100 dark:bg-[#202024] px-3 py-1.5 rounded-lg border border-gray-200 dark:border-[#333338]">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                <span>解析正常</span>
+              </div>
+            )}
           </div>
         </div>
 
@@ -407,6 +433,20 @@ export const JsonStatsView: React.FC<JsonStatsViewProps> = ({
                 <h3 className="text-sm font-semibold text-gray-900 dark:text-white">
                   智能类型与 Schema 自动生成
                 </h3>
+                {isFiltered && jsonPathQuery && (
+                  <span
+                    title={`基于当前 JSONPath 过滤结果 (${jsonPathQuery}) 推导`}
+                    className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-md text-[10px] font-mono border"
+                    style={{
+                      backgroundColor: 'var(--accent-subtle)',
+                      color: 'var(--accent-primary)',
+                      borderColor: 'var(--accent-border)',
+                    }}
+                  >
+                    <Filter className="w-2.5 h-2.5" />
+                    <span>基于过滤结果</span>
+                  </span>
+                )}
               </div>
 
               <div className="flex items-center space-x-2">

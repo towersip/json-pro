@@ -25,6 +25,8 @@ import {
   ShieldCheck,
   Save,
   ArrowUpCircle,
+  AlertCircle,
+  Loader2,
 } from 'lucide-react'
 import { RecentFileItem, TabItem, ViewMode } from '../../types'
 import { ThemeMode, AccentColor, ACCENT_PALETTES } from '../../hooks/useTheme'
@@ -212,7 +214,9 @@ export const HeaderComponent: React.FC<HeaderProps> = ({
                       onCloseTab(tab.id)
                     }}
                     title="关闭标签 (⌘W)"
-                    className="ml-1.5 p-0.5 rounded hover:bg-black/10 dark:hover:bg-white/10 text-gray-400 hover:text-gray-700 dark:text-gray-500 dark:hover:text-gray-200 opacity-0 group-hover:opacity-100 transition-opacity"
+                    className={`ml-1.5 p-0.5 rounded hover:bg-black/10 dark:hover:bg-white/10 text-gray-400 hover:text-gray-700 dark:text-gray-500 dark:hover:text-gray-200 transition-opacity ${
+                      isActive ? 'opacity-60 group-hover:opacity-100' : 'opacity-0 group-hover:opacity-100'
+                    }`}
                   >
                     <X className="w-3 h-3" />
                   </button>
@@ -571,6 +575,16 @@ export const HeaderComponent: React.FC<HeaderProps> = ({
               <span className="flex items-center text-indigo-600 dark:text-indigo-400 font-medium">
                 <ShieldCheck className="w-3.5 h-3.5 mr-1" />
                 磁盘按需模式 · {formatFileSize(activeTab.fileSize)}
+              </span>
+            ) : activeTab.isLoading ? (
+              <span className="flex items-center text-blue-600 dark:text-blue-400 font-medium">
+                <Loader2 className="w-3 h-3 mr-1 animate-spin" />
+                解析中...
+              </span>
+            ) : activeTab.error ? (
+              <span className="flex items-center text-rose-600 dark:text-rose-400 font-medium">
+                <AlertCircle className="w-3.5 h-3.5 mr-1" />
+                解析异常
               </span>
             ) : (
               <>

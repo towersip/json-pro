@@ -620,8 +620,12 @@ impl CachedFileReader {
                 cursor += 1;
                 if index >= offset.saturating_add(limit) {
                     let next = self.skip_whitespace(cursor, end)?;
-                    if self.byte_at(next)? == Some(close_expected) {
+                    let next_byte = self.byte_at(next)?;
+                    if next_byte == Some(close_expected) {
                         return Err("JSON 结构无效：容器末尾不允许逗号".to_string());
+                    }
+                    if next_byte.is_none() || next >= end {
+                        return Err("JSON 结构无效：容器未闭合".to_string());
                     }
                     has_more = true;
                     return Ok((children, index, false, has_more));
@@ -1016,9 +1020,14 @@ pub fn search_large_json_text(
 
                 if matches.len() >= max_matches {
                     truncated = true;
+                    position += match_end as u64;
                     break;
                 }
             }
+        }
+
+        if truncated {
+            break;
         }
 
         if position + bytes_read as u64 >= max_scan_bytes {
@@ -1026,9 +1035,9 @@ pub fn search_large_json_text(
             break;
         }
 
-        let mut advance = bytes_read.saturating_sub(overlap).max(1);
+        let mut advance = bytes_read.saturating_sub(overlap).max(1).min(bytes_read);
         // Align advance backwards onto a UTF-8 character boundary so multi-byte characters are not split
-        while advance > 1 && (raw_chunk[advance] & 0xC0) == 0x80 {
+        while advance > 1 && advance < bytes_read && (raw_chunk[advance] & 0xC0) == 0x80 {
             advance -= 1;
         }
 
@@ -1342,5 +1351,108 @@ mod tests {
         assert_eq!(ok.children.len(), 0);
         assert_eq!(ok.total_children, 0);
         assert!(!ok.root.is_expandable);
+    }
+
+    #[test]
+    fn handles_empty_strings_escaped_keys_and_truncated_comma_eof() {
+        let sample = r#"{"Color":"","a.b":"dot","quote\"key":"val","nested":{"emptyArr":[],"emptyStr":""}}"#;
+        let f = write_temp(sample);
+        let len = sample.len() as u64;
+
+        let res = inspect_json_range(
+            f.path(),
+            LargeJsonInspectOptions {
+                start: 0,
+                end: len,
+                offset: 0,
+                limit: 20,
+                is_json_l: false,
+                root_path: "$".to_string(),
+                root_key: JsonNodeKey::String("root".to_string()),
+            },
+        )
+        .expect("inspect empty strings and special keys");
+
+        assert_eq!(res.children.len(), 4);
+        assert_eq!(res.children[0].path, "$.Color");
+        assert_eq!(res.children[0].node_type, LargeJsonValueType::String);
+        assert_eq!(res.children[0].value, Some(json!("")));
+        assert_eq!(res.children[0].preview.as_deref(), Some("\"\""));
+
+        assert_eq!(res.children[1].path, "$[\"a.b\"]");
+        assert_eq!(res.children[2].path, "$[\"quote\\\"key\"]");
+
+        // Truncated right after comma when limit is reached must return error (not has_more=true)
+        let truncated = write_temp(r#"{"a":1,"#);
+        let trunc_err = inspect_json_range(
+            truncated.path(),
+            LargeJsonInspectOptions {
+                start: 0,
+                end: 7,
+                offset: 0,
+                limit: 1,
+                is_json_l: false,
+                root_path: "$".to_string(),
+                root_key: JsonNodeKey::String("root".to_string()),
+            },
+        )
+        .expect_err("truncated after comma must error");
+        assert!(trunc_err.contains("未闭合"));
+    }
+
+    #[test]
+    fn search_respects_max_matches_truncation_and_rejects_invalid_regex() {
+        let sample = "hit 1\nhit 2\nhit 3\nhit 4\nhit 5\n";
+        let f = write_temp(sample);
+
+        let limited = search_large_json_text(
+            f.path(),
+            "hit",
+            LargeJsonSearchOptions {
+                case_sensitive: Some(true),
+                is_regex: Some(false),
+                max_matches: Some(2),
+                max_scan_bytes: None,
+            },
+        )
+        .expect("limited search");
+        assert_eq!(limited.matches.len(), 2);
+        assert!(limited.truncated);
+        assert!(limited.scanned_bytes < sample.len() as u64);
+
+        let bad_regex = search_large_json_text(
+            f.path(),
+            "[unclosed",
+            LargeJsonSearchOptions {
+                case_sensitive: Some(false),
+                is_regex: Some(true),
+                max_matches: Some(10),
+                max_scan_bytes: None,
+            },
+        )
+        .expect_err("invalid regex must error");
+        assert!(bad_regex.contains("正则"));
+    }
+
+    #[test]
+    fn reads_rows_for_primitive_and_nested_arrays() {
+        let sample = r#"[[1,2],[3,4]]"#;
+        let f = write_temp(sample);
+        let rows = read_json_rows(
+            f.path(),
+            LargeJsonInspectOptions {
+                start: 0,
+                end: sample.len() as u64,
+                offset: 0,
+                limit: 10,
+                is_json_l: false,
+                root_path: "$".to_string(),
+                root_key: JsonNodeKey::String("root".to_string()),
+            },
+        )
+        .expect("read nested arrays");
+        assert_eq!(rows.columns, vec!["value"]);
+        assert_eq!(rows.rows.len(), 2);
+        assert_eq!(rows.rows[0], json!([1, 2]));
     }
 }
