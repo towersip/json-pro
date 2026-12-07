@@ -47,6 +47,26 @@
 
 ---
 
+## 📦 下载与安装说明
+
+前往 [GitHub Releases](https://github.com/towersip/json-pro/releases) 下载对应平台安装包：
+
+- **macOS (Apple Silicon M1/M2/M3/M4)**：下载 `*_aarch64.dmg`，双击挂载并将 `JSON Pro.app` 拖入「应用程序 (`/Applications`)」文件夹。
+- **macOS (Intel)**：下载 `*_x64.dmg`，双击挂载并拖入「应用程序」文件夹。
+- **Windows (x64 / ARM64)**：下载 `*-setup.exe` 并运行安装。
+
+### macOS 首次打开提示「“JSON Pro.app”已损坏，无法打开」？
+
+由于开源版本暂未经过 Apple 付费开发者公证（Notarization），通过浏览器下载的安装包会被 macOS 自动打上隔离标记（`com.apple.quarantine`）。将应用拖入 `/Applications` 后，在「终端 (Terminal)」执行一次以下命令即可正常打开：
+
+```bash
+xattr -cr "/Applications/JSON Pro.app"
+```
+
+> 仅首次从浏览器下载 `.dmg` 安装时需要执行一次；之后使用应用内「检查更新 → 立即应用内更新」会自动下载、清除隔离属性并原地重启生效，无需再次执行。
+
+---
+
 ## 🛠️ 本地开发与打包指南
 
 ### 环境依赖

@@ -53,7 +53,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({
     ? `${sysInfo.platform}${archLabel}`
     : 'Web Browser'
 
-  const appVersion = sysInfo?.appVersion || '1.0.2'
+  const appVersion = sysInfo?.appVersion || '1.0.3'
 
   return (
     <div

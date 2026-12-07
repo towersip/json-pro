@@ -798,9 +798,9 @@ fn install_macos_direct_update(
 
     validate_macos_app_bundle(&extracted_app)?;
 
-    // Clear quarantine flag so macOS launches the updated app smoothly
+    // Clear extended attributes (including com.apple.quarantine) so macOS launches smoothly
     let _ = std::process::Command::new("/usr/bin/xattr")
-        .args(["-dr", "com.apple.quarantine"])
+        .arg("-cr")
         .arg(&extracted_app)
         .output();
 

@@ -2,7 +2,7 @@ export function generateSampleJson(sizeType: 'small' | 'medium' | 'large' | 'mas
   if (sizeType === 'small') {
     const data = {
       app: 'JSON Pro',
-      version: '1.0.2 Rust',
+      version: '1.0.3 Rust',
       description: '全平台高性能大文件 JSON 查看器与多维分析套件',
       features: [
         'Rust 原生 1GB+ 磁盘流式扫描与搜索',

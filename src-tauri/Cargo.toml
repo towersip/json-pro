@@ -1,6 +1,6 @@
 [package]
 name = "json-pro"
-version = "1.0.2"
+version = "1.0.3"
 description = "Cross-Platform High-Performance Large JSON/JSONL Viewer, Formatter and Structural Analyzer"
 authors = ["lileyi <admin@lileyi.de>"]
 license = "MIT"

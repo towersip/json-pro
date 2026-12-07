@@ -2140,7 +2140,7 @@ dependencies = [
 
 [[package]]
 name = "json-pro"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "regex",
  "reqwest 0.12.28",

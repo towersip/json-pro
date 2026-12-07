@@ -140,6 +140,13 @@ jobs:
             - **macOS (Apple Silicon M1/M2/M3/M4)**: 下载 `*_aarch64.dmg`
             - **macOS (Intel)**: 下载 `*_x64.dmg`
             - **Windows (x64 / ARM64)**: 下载 `*-setup.exe`
+
+            #### macOS 首次打开提示「已损坏，无法打开」解决方法
+            因未经过 Apple 付费公证，经浏览器下载的 `.dmg` 会附带系统隔离标记。将 `JSON Pro.app` 拖入「应用程序」后，在终端执行一次即可正常打开：
+            ```bash
+            xattr -cr "/Applications/JSON Pro.app"
+            ```
+            *(仅首次手动安装需要；之后通过应用内「检查更新」自动升级无需再次执行。)*
           releaseDraft: true
           prerelease: false
           includeUpdaterJson: ${{ needs.prepare.outputs.is_signed == 'true' }}
