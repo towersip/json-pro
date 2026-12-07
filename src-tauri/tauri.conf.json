@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "JSON Pro",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "identifier": "com.antigravity.jsonpro",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -53,14 +53,20 @@
     ],
     "fileAssociations": [
       {
-        "ext": ["json", "geojson"],
+        "ext": [
+          "json",
+          "geojson"
+        ],
         "name": "JSON Document",
         "description": "JSON Data File",
         "role": "Editor",
         "mimeType": "application/json"
       },
       {
-        "ext": ["jsonl", "ndjson"],
+        "ext": [
+          "jsonl",
+          "ndjson"
+        ],
         "name": "JSON Lines Document",
         "description": "Newline Delimited JSON File",
         "role": "Editor",
@@ -90,7 +96,10 @@
       },
       "nsis": {
         "installMode": "currentUser",
-        "languages": ["SimpChinese", "English"],
+        "languages": [
+          "SimpChinese",
+          "English"
+        ],
         "displayLanguageSelector": false,
         "installerIcon": "icons/icon.ico",
         "compression": "lzma"

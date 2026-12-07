@@ -1352,7 +1352,7 @@ export function App() {
         if (!silent) {
           setUpdateResult({
             status: 'error',
-            currentVersion: '1.0.0',
+            currentVersion: '1.0.1',
             canAutoInstall: false,
             releaseUrl: 'https://github.com/towersip/json-pro/releases',
             source: 'github-api',
@@ -1384,7 +1384,7 @@ export function App() {
       } catch (err: any) {
         const fallback: UpdateCheckResult = {
           status: 'error',
-          currentVersion: '1.0.0',
+          currentVersion: '1.0.1',
           canAutoInstall: false,
           releaseUrl: 'https://github.com/towersip/json-pro/releases',
           source: 'github-api',

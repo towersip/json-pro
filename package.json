@@ -1,6 +1,6 @@
 {
   "name": "json-pro",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "type": "module",
   "description": "Cross-Platform High-Performance Large JSON/JSONL Viewer, Formatter and Structural Analyzer (macOS & Windows Rust/Tauri Desktop App)",
   "author": {
