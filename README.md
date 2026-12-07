@@ -20,7 +20,7 @@
 - **启动静默检测 + 手动检查**：应用启动 3 秒后自动检测 GitHub Releases 最新版本（可在更新弹窗中关闭或「跳过此版本」），亦可随时通过顶部菜单栏 `检查更新...`、底栏状态栏或 `关于` 弹窗触发。
 - **双模式更新引擎 (`src-tauri/src/updater.rs`)**：
   - **签名自动更新模式（主链路）**：接入官方 `tauri-plugin-updater`，拉取 `https://github.com/towersip/json-pro/releases/latest/download/latest.json`，完成 Ed25519 数字签名校验、实时进度条下载、原地安装并一键重启生效。
-  - **GitHub Releases API 兜底模式**：即使手工上传了未附带签名清单的 Release，也可自动识别新版本号、展示 Release Notes，并精准匹配当前平台（macOS ARM64/x64 `.dmg` 或 Windows `-setup.exe`）提供一键下载入口。
+  - **零配置应用内直连更新模式（免手动下载安装包）**：即使未配置 Ed25519 签名密钥，Rust 核心也会直接从 `github.com/towersip/json-pro/releases/download/` 流式下载当前平台更新包（macOS 优先下载轻量 `.app.tar.gz`，兼容 `.dmg`；Windows 下载静默更新包），自动校验 `.sha256` 完整性、实时展示进度条，在 macOS 上原地原子替换 `.app`（失败自动回滚）并在 Windows 上退出后静默原地升级并自动重启。
 
 ### 3. 🌲 四大多维专业视图与开发提效工具
 - **Tree View（虚拟树 + 节点检查器）**：60fps 虚拟滚动、超长数组自动分块、完整键盘导航（`↑/↓/←/→/Space/Cmd+C`）、右侧节点详情检查器自动识别内嵌 JSON、JWT 解码、时间戳转本地时间、颜色色块与 URL 外链。

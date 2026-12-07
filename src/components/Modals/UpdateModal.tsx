@@ -225,7 +225,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                   {result.canAutoInstall && (
                     <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 font-medium">
                       <ShieldCheck className="w-3 h-3" />
-                      <span>已验证签名</span>
+                      <span>{result.source === 'tauri-updater' ? '已验证签名 · 应用内更新' : '应用内一键更新'}</span>
                     </span>
                   )}
                   {formattedDate && (
@@ -267,9 +267,9 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                 <div className="p-3 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/25 border border-indigo-200 dark:border-indigo-800/50 space-y-2">
                   <div className="flex items-center justify-between text-[11px]">
                     <span className="font-semibold text-gray-800 dark:text-gray-200">
-                      {progress.phase === 'downloading' && '正在下载更新包...'}
-                      {progress.phase === 'installing' && '正在校验签名并安装更新...'}
-                      {progress.phase === 'ready' && '更新已安装完成，重启应用即可生效'}
+                      {progress.phase === 'downloading' && '正在应用内下载更新...'}
+                      {progress.phase === 'installing' && (progress.message || '正在校验并原地安装更新...')}
+                      {progress.phase === 'ready' && (progress.message || '更新已安装完成，重启应用即可生效')}
                       {progress.phase === 'error' && (progress.message || '下载或安装失败')}
                     </span>
                     <span className="font-mono text-gray-600 dark:text-gray-300">
@@ -384,7 +384,13 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                       ) : (
                         <Download className="w-3.5 h-3.5" />
                       )}
-                      <span>{isBusy ? '更新中...' : '立即自动更新'}</span>
+                      <span>
+                        {isBusy
+                          ? '正在更新...'
+                          : progress?.phase === 'error'
+                          ? '重试应用内更新'
+                          : '立即应用内更新'}
+                      </span>
                     </button>
                   </>
                 ) : (

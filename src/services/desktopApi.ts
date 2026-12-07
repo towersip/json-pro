@@ -267,7 +267,7 @@ export const desktopApi = {
     if (!isDesktopRuntime()) {
       return {
         status: 'error',
-        currentVersion: '1.0.1',
+        currentVersion: '1.0.2',
         canAutoInstall: false,
         releaseUrl: 'https://github.com/towersip/json-pro/releases',
         source: 'github-api',

@@ -134,16 +134,120 @@ jobs:
           releaseBody: |
             ## JSON Pro ${{ needs.prepare.outputs.tag_name }}
 
-            ### 安装包说明
+            > 已安装桌面客户端打开「检查更新」即可**应用内一键下载并自动更新重启**，无需手动下载安装包。
+
+            ### 首次安装说明
             - **macOS (Apple Silicon M1/M2/M3/M4)**: 下载 `*_aarch64.dmg`
             - **macOS (Intel)**: 下载 `*_x64.dmg`
             - **Windows (x64 / ARM64)**: 下载 `*-setup.exe`
-
-            > 已安装旧版本的桌面客户端可在菜单栏「检查更新」中自动检测并升级到此版本。
           releaseDraft: true
           prerelease: false
           includeUpdaterJson: ${{ needs.prepare.outputs.is_signed == 'true' }}
           args: ${{ steps.build_args.outputs.args }}
+
+      - name: Package in-app update archive & SHA-256 (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          TARGET: ${{ matrix.target }}
+          IS_SIGNED: ${{ needs.prepare.outputs.is_signed }}
+        run: |
+          set -euo pipefail
+          OUT_DIR="${RUNNER_TEMP}/inapp-assets"
+          mkdir -p "$OUT_DIR"
+
+          if [ "$TARGET" = "aarch64-apple-darwin" ]; then
+            ARCH_TAG="aarch64"
+          else
+            ARCH_TAG="x64"
+          fi
+
+          BUNDLE_DIR="src-tauri/target/${TARGET}/release/bundle"
+          APP_DIR="${BUNDLE_DIR}/macos/JSON Pro.app"
+          TAR_NAME="JSON.Pro_${VERSION}_${ARCH_TAG}.app.tar.gz"
+
+          if [ "$IS_SIGNED" != "true" ] && [ -d "$APP_DIR" ]; then
+            COPYFILE_DISABLE=1 tar -czf "${OUT_DIR}/${TAR_NAME}" -C "${BUNDLE_DIR}/macos" "JSON Pro.app"
+            (cd "$OUT_DIR" && shasum -a 256 "${TAR_NAME}" > "${TAR_NAME}.sha256")
+          fi
+
+          shopt -s nullglob
+          for dmg in "${BUNDLE_DIR}/dmg/"*.dmg; do
+            base="$(basename "$dmg")"
+            norm="${base// /.}"
+            hash="$(shasum -a 256 "$dmg" | awk '{print $1}')"
+            printf "%s  %s\n" "$hash" "$norm" > "${OUT_DIR}/${norm}.sha256"
+          done
+
+          ls -la "$OUT_DIR"
+
+      - name: Generate SHA-256 checksums (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          $outDir = Join-Path $env:RUNNER_TEMP "inapp-assets"
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+          $nsisDir = "src-tauri/target/$env:TARGET/release/bundle/nsis"
+          Get-ChildItem -Path $nsisDir -Filter "*-setup.exe" | ForEach-Object {
+            $norm = $_.Name -replace ' ', '.'
+            $hash = (Get-FileHash -Path $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            Set-Content -Path (Join-Path $outDir "$norm.sha256") -Value "$hash  $norm" -NoNewline
+          }
+          Get-ChildItem -Path $outDir
+
+      - name: Upload in-app update archive & checksums to draft Release
+        uses: actions/github-script@v7
+        env:
+          TAG_NAME: ${{ needs.prepare.outputs.tag_name }}
+          ASSETS_DIR: ${{ runner.temp }}/inapp-assets
+        with:
+          script: |
+            const fs = require('fs');
+            const path = require('path');
+            const tag = process.env.TAG_NAME;
+            const dir = process.env.ASSETS_DIR;
+            if (!fs.existsSync(dir)) return;
+
+            const files = fs.readdirSync(dir).filter((f) => fs.statSync(path.join(dir, f)).isFile());
+            if (files.length === 0) return;
+
+            const releases = await github.rest.repos.listReleases({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              per_page: 30,
+            });
+            const release = releases.data.find((r) => r.tag_name === tag);
+            if (!release) {
+              throw new Error(`Could not find release for tag ${tag}`);
+            }
+
+            for (const file of files) {
+              const existing = release.assets.find((a) => a.name === file);
+              if (existing) {
+                await github.rest.repos.deleteReleaseAsset({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  asset_id: existing.id,
+                });
+              }
+              const data = fs.readFileSync(path.join(dir, file));
+              const contentType = file.endsWith('.gz') ? 'application/gzip' : 'text/plain; charset=utf-8';
+              await github.rest.repos.uploadReleaseAsset({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                release_id: release.id,
+                name: file,
+                data,
+                headers: {
+                  'content-type': contentType,
+                  'content-length': data.length,
+                },
+              });
+              core.info(`Uploaded in-app update asset: ${file} (${data.length} bytes)`);
+            }
 
   publish-release:
     needs: [prepare, build-tauri]
